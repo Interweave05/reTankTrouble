@@ -2,8 +2,7 @@ extends Node2D
 
 @onready var green := $GreenTank
 @onready var red := $RedTank
-@onready var health_label: Label = $HUD/Health
-@onready var controls_label: Label = $HUD/Controls
+@onready var hud := $HUD
 
 var _round_finished := false
 var _guest_drive := Vector2i.ZERO
@@ -14,10 +13,24 @@ var _remote_shots := PackedVector2Array()
 var _shot_display: Node2D
 
 
+func _enter_tree() -> void:
+	if not GameSession.series_active:
+		return
+	$GreenTank.max_health = GameSession.match_health
+	$RedTank.max_health = GameSession.match_health
+	if GameSession.match_random_maze:
+		var maze := $Maze
+		maze.randomize_layout(
+			$GreenTank.position - maze.position, $RedTank.position - maze.position,
+			GameSession.maze_seed,
+		)
+
+
 func _ready() -> void:
 	GameSession.arena = self
 	green.health_changed.connect(_on_health_changed)
 	red.health_changed.connect(_on_health_changed)
+	hud.set_context(GameSession.is_online(), multiplayer.is_server(), GameSession.host_address)
 	_update_health()
 	if GameSession.is_online():
 		_setup_online()
@@ -25,9 +38,8 @@ func _ready() -> void:
 
 func _setup_online() -> void:
 	if multiplayer.is_server():
-		controls_label.text = "GREEN  WASD + SPACE     /     ESC Menu"
+		hud.set_status("等待玩家加入")
 		return
-	controls_label.text = "RED  WASD + SPACE     /     ESC Menu"
 	green.set_physics_process(false)
 	red.set_physics_process(false)
 	_shot_display = Node2D.new()
@@ -45,6 +57,10 @@ func _physics_process(delta: float) -> void:
 
 
 func _step_local() -> void:
+	if hud.guide_is_open():
+		green.set_drive(0, 0)
+		red.set_drive(0, 0)
+		return
 	green.set_drive(_axis(KEY_S, KEY_W), _axis(KEY_A, KEY_D))
 	red.set_drive(_axis(KEY_DOWN, KEY_UP), _axis(KEY_LEFT, KEY_RIGHT))
 	if Input.is_action_just_pressed("green_fire"):
@@ -54,8 +70,16 @@ func _step_local() -> void:
 
 
 func _step_online(delta: float) -> void:
-	var drive := Vector2i(_axis(KEY_S, KEY_W), _axis(KEY_A, KEY_D))
-	var fire := Input.is_action_just_pressed("green_fire")
+	if multiplayer.is_server():
+		if not GameSession.guest_ready:
+			return
+		if _ticks == 0:
+			hud.set_status("")
+	var drive := Vector2i.ZERO
+	var fire := false
+	if not hud.guide_is_open():
+		drive = Vector2i(_axis(KEY_S, KEY_W), _axis(KEY_A, KEY_D))
+		fire = Input.is_action_just_pressed("green_fire")
 	if multiplayer.is_server():
 		if not _round_finished:
 			green.set_drive(drive.x, drive.y)
@@ -68,7 +92,7 @@ func _step_online(delta: float) -> void:
 			if _guest_fire:
 				red.try_fire()
 				_guest_fire = false
-		if GameSession.guest_ready and _ticks % 3 == 0:
+		if _ticks % 3 == 0:
 			_publish_snapshot()
 	elif not _round_finished:
 		GameSession.drive_guest.rpc_id(1, GameSession.epoch, drive)
@@ -119,13 +143,18 @@ func _draw_remote_shots() -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.physical_keycode == KEY_ESCAPE:
-		GameSession.return_to_menu()
-	elif _round_finished and event.physical_keycode == KEY_R:
-		if not GameSession.is_online():
+	if _round_finished and event.physical_keycode == KEY_R:
+		if GameSession.series_active:
+			GameSession.next_round()
+		elif not GameSession.is_online():
 			get_tree().reload_current_scene()
-		elif multiplayer.is_server():
-			GameSession.rematch()
+	elif event.physical_keycode == KEY_F1:
+		hud.toggle_guide()
+	elif hud.guide_is_open():
+		if event.physical_keycode == KEY_ESCAPE:
+			hud.toggle_guide()
+	elif event.physical_keycode == KEY_ESCAPE:
+		GameSession.return_to_menu()
 
 
 func _on_health_changed(remaining: int) -> void:
@@ -135,9 +164,9 @@ func _on_health_changed(remaining: int) -> void:
 
 
 func _update_health() -> void:
-	health_label.text = "GREEN  %d/%d         RED  %d/%d" % [
-		green.health, green.max_health, red.health, red.max_health,
-	]
+	hud.set_health(green.health, green.max_health, red.health, red.max_health)
+	if GameSession.series_active:
+		hud.set_score(GameSession.match_score, GameSession.match_round, GameSession.match_rounds)
 
 
 func _finish_round() -> void:
@@ -152,15 +181,30 @@ func _finish_round() -> void:
 
 	var result: String
 	if green.health == 0 and red.health == 0:
-		result = "DRAW"
+		result = "本局平局"
 	elif green.health == 0:
-		result = "RED WINS"
+		result = "红方赢得本局"
 	else:
-		result = "GREEN WINS"
-	if GameSession.is_online() and not multiplayer.is_server():
-		controls_label.text = result + "     /     Waiting for host     /     ESC Menu"
-	else:
-		controls_label.text = result + "     /     R Restart     /     ESC Menu"
+		result = "绿方赢得本局"
+	if GameSession.series_active:
+		result = _record_series_result(result)
+	hud.set_status(result)
+
+func _record_series_result(result: String) -> String:
+	if green.health > 0:
+		GameSession.match_score.x += 1
+	elif red.health > 0:
+		GameSession.match_score.y += 1
+	_update_health()
+	if GameSession.match_round < GameSession.match_rounds:
+		return result
+
+	var score := GameSession.match_score
+	if score.x > score.y:
+		return "绿方赢得对战"
+	if score.y > score.x:
+		return "红方赢得对战"
+	return "总比分打平"
 
 
 func _axis(negative: int, positive: int) -> float:

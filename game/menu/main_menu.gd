@@ -13,6 +13,10 @@ const WALLS := [
 ]
 
 @onready var home: VBoxContainer = %Home
+@onready var local_setup: VBoxContainer = %LocalSetup
+@onready var match_health: SpinBox = %MatchHealth
+@onready var match_rounds: SpinBox = %MatchRounds
+@onready var match_map: OptionButton = %MatchMap
 @onready var lan: VBoxContainer = %Lan
 @onready var settings: VBoxContainer = %Settings
 @onready var address: LineEdit = %Address
@@ -21,14 +25,21 @@ const WALLS := [
 @onready var vsync: CheckButton = %Vsync
 @onready var settings_status: Label = %SettingsStatus
 
+var _hosting := false
+
 
 func _ready() -> void:
 	GameSession.status_changed.connect(_update_status)
-	%Local.pressed.connect(func(): get_tree().change_scene_to_file(GameSession.ARENA_PATH))
+	match_health.value = GameSession.match_health
+	match_rounds.value = GameSession.match_rounds
+	match_map.select(1 if GameSession.match_random_maze else 0)
+	%Local.pressed.connect(func(): _show_setup(false))
+	%StartLocal.pressed.connect(_start_match)
+	%LocalBack.pressed.connect(_return_home)
 	%Online.pressed.connect(func(): _show_panel(lan, %Host))
 	%Options.pressed.connect(func(): _show_panel(settings, fullscreen))
 	%Quit.pressed.connect(func(): get_tree().quit())
-	%Host.pressed.connect(GameSession.host)
+	%Host.pressed.connect(func(): _show_setup(true))
 	%Join.pressed.connect(_join_room)
 	address.text_submitted.connect(func(_text: String): _join_room())
 	%LanBack.pressed.connect(_return_home)
@@ -62,15 +73,41 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _show_panel(panel: Control, focus: Control) -> void:
 	home.visible = panel == home
+	local_setup.visible = panel == local_setup
 	lan.visible = panel == lan
 	settings.visible = panel == settings
 	focus.grab_focus()
 
 
 func _return_home() -> void:
+	if local_setup.visible and _hosting:
+		_show_panel(lan, %Host)
+		return
 	if lan.visible:
 		GameSession.close_room()
 	_show_panel(home, %Local)
+
+
+func _show_setup(hosting: bool) -> void:
+	_hosting = hosting
+	if hosting:
+		GameSession.close_room()
+	%SetupTitle.text = "局域网对局设置" if hosting else "本地对局设置"
+	%StartLocal.text = "创建房间" if hosting else "开始对战"
+	_show_panel(local_setup, %StartLocal)
+
+
+func _start_match() -> void:
+	match_health.apply()
+	match_rounds.apply()
+	var health := int(match_health.value)
+	var rounds := int(match_rounds.value)
+	var random_maze := match_map.selected == 1
+	if _hosting:
+		if GameSession.host(health, rounds, random_maze) != OK:
+			_show_panel(lan, %Host)
+	else:
+		GameSession.start_local(health, rounds, random_maze)
 
 
 func _join_room() -> void:

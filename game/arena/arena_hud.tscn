@@ -1,0 +1,276 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://arena/arena_hud.gd" id="1_hud"]
+[ext_resource type="Script" path="res://arena/tank_portrait.gd" id="2_portrait"]
+
+[sub_resource type="StyleBoxFlat" id="HelpRing"]
+bg_color = Color(0.95, 0.95, 0.92, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.26, 0.28, 0.24, 1)
+corner_radius_top_left = 17
+corner_radius_top_right = 17
+corner_radius_bottom_left = 17
+corner_radius_bottom_right = 17
+
+[sub_resource type="StyleBoxFlat" id="HelpRingActive"]
+bg_color = Color(0.83, 0.87, 0.81, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.26, 0.28, 0.24, 1)
+corner_radius_top_left = 17
+corner_radius_top_right = 17
+corner_radius_bottom_left = 17
+corner_radius_bottom_right = 17
+
+[sub_resource type="StyleBoxFlat" id="Paper"]
+bg_color = Color(0.98, 0.98, 0.95, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.74, 0.75, 0.7, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+
+[sub_resource type="StyleBoxFlat" id="RedPanel"]
+bg_color = Color(0.96, 0.91, 0.88, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="GreenPanel"]
+bg_color = Color(0.9, 0.93, 0.87, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[node name="HUD" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="HostAddress" type="Label" parent="."]
+offset_left = 27.0
+offset_top = 5.0
+offset_right = 884.0
+offset_bottom = 49.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_font_sizes/font_size = 15
+text = ""
+visible = false
+autowrap_mode = 3
+max_lines_visible = 2
+
+[node name="Help" type="Button" parent="."]
+offset_left = 899.0
+offset_top = 9.0
+offset_right = 933.0
+offset_bottom = 43.0
+tooltip_text = "操作指南（F1）"
+focus_mode = 0
+theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_colors/font_hover_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_colors/font_pressed_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("HelpRing")
+theme_override_styles/hover = SubResource("HelpRingActive")
+theme_override_styles/pressed = SubResource("HelpRingActive")
+text = "?"
+
+[node name="Scoreboard" type="Panel" parent="."]
+offset_left = 27.0
+offset_top = 667.0
+offset_right = 933.0
+offset_bottom = 747.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("Paper")
+
+[node name="RedTeam" type="Panel" parent="Scoreboard"]
+offset_left = 5.0
+offset_top = 5.0
+offset_right = 301.0
+offset_bottom = 75.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("RedPanel")
+
+[node name="GreenTeam" type="Panel" parent="Scoreboard"]
+offset_left = 605.0
+offset_top = 5.0
+offset_right = 901.0
+offset_bottom = 75.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("GreenPanel")
+
+[node name="RedTank" type="Control" parent="Scoreboard"]
+offset_left = 20.0
+offset_top = 9.0
+offset_right = 132.0
+offset_bottom = 65.0
+mouse_filter = 2
+script = ExtResource("2_portrait")
+
+[node name="GreenTank" type="Control" parent="Scoreboard"]
+offset_left = 774.0
+offset_top = 9.0
+offset_right = 886.0
+offset_bottom = 65.0
+mouse_filter = 2
+script = ExtResource("2_portrait")
+hull_color = Color(0.28, 0.5, 0.27, 1)
+mirrored = true
+
+[node name="RedName" type="Label" parent="Scoreboard"]
+offset_left = 146.0
+offset_top = 12.0
+offset_right = 285.0
+offset_bottom = 37.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.61, 0.21, 0.16, 1)
+theme_override_font_sizes/font_size = 20
+text = "红方"
+
+[node name="GreenName" type="Label" parent="Scoreboard"]
+offset_left = 622.0
+offset_top = 12.0
+offset_right = 760.0
+offset_bottom = 37.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.23, 0.43, 0.23, 1)
+theme_override_font_sizes/font_size = 20
+text = "绿方"
+horizontal_alignment = 2
+
+[node name="RedHealth" type="Label" parent="Scoreboard"]
+offset_left = 146.0
+offset_top = 42.0
+offset_right = 285.0
+offset_bottom = 64.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_font_sizes/font_size = 15
+text = "血量  3 / 3"
+
+[node name="GreenHealth" type="Label" parent="Scoreboard"]
+offset_left = 622.0
+offset_top = 42.0
+offset_right = 760.0
+offset_bottom = 64.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_font_sizes/font_size = 15
+text = "血量  3 / 3"
+horizontal_alignment = 2
+
+[node name="Round" type="Label" parent="Scoreboard"]
+offset_left = 302.0
+offset_top = 0.0
+offset_right = 604.0
+offset_bottom = 20.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_font_sizes/font_size = 14
+text = "第 1 / 1 局"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="RedScore" type="Label" parent="Scoreboard"]
+offset_left = 359.0
+offset_top = 12.0
+offset_right = 433.0
+offset_bottom = 64.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.61, 0.21, 0.16, 1)
+theme_override_font_sizes/font_size = 40
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ScoreSeparator" type="Label" parent="Scoreboard"]
+offset_left = 432.0
+offset_top = 17.0
+offset_right = 474.0
+offset_bottom = 60.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_font_sizes/font_size = 27
+text = "–"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="GreenScore" type="Label" parent="Scoreboard"]
+offset_left = 473.0
+offset_top = 12.0
+offset_right = 547.0
+offset_bottom = 64.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.23, 0.43, 0.23, 1)
+theme_override_font_sizes/font_size = 40
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Status" type="Label" parent="Scoreboard"]
+offset_left = 302.0
+offset_top = 61.0
+offset_right = 604.0
+offset_bottom = 79.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_font_sizes/font_size = 13
+text = ""
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Guide" type="Panel" parent="."]
+offset_left = 504.0
+offset_top = 49.0
+offset_right = 933.0
+offset_bottom = 312.0
+visible = false
+theme_override_styles/panel = SubResource("Paper")
+
+[node name="Title" type="Label" parent="Guide"]
+offset_left = 18.0
+offset_top = 10.0
+offset_right = 340.0
+offset_bottom = 43.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_font_sizes/font_size = 22
+text = "操作指南"
+
+[node name="Body" type="Label" parent="Guide"]
+offset_left = 18.0
+offset_top = 51.0
+offset_right = 410.0
+offset_bottom = 244.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_font_sizes/font_size = 16
+text = ""
+autowrap_mode = 3
+theme_override_constants/line_spacing = 6
+
+[node name="Close" type="Button" parent="Guide"]
+offset_left = 381.0
+offset_top = 11.0
+offset_right = 413.0
+offset_bottom = 43.0
+tooltip_text = "关闭操作指南"
+focus_mode = 0
+theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_colors/font_hover_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_colors/font_pressed_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("HelpRing")
+theme_override_styles/hover = SubResource("HelpRingActive")
+theme_override_styles/pressed = SubResource("HelpRingActive")
+text = "×"

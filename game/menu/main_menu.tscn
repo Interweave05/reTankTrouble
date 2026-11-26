@@ -119,6 +119,82 @@ layout_mode = 2
 custom_minimum_size = Vector2(0, 52)
 text = "退出游戏"
 
+[node name="LocalSetup" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+offset_left = 300.0
+offset_top = 200.0
+offset_right = 660.0
+offset_bottom = 600.0
+theme_override_constants/separation = 14
+
+[node name="SetupTitle" type="Label" parent="LocalSetup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 25
+text = "本地对局设置"
+horizontal_alignment = 1
+
+[node name="Rules" type="GridContainer" parent="LocalSetup"]
+layout_mode = 2
+theme_override_constants/h_separation = 24
+theme_override_constants/v_separation = 12
+columns = 2
+
+[node name="HealthLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "每辆坦克血量"
+
+[node name="MatchHealth" type="SpinBox" parent="LocalSetup/Rules"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 1.0
+max_value = 10.0
+value = 3.0
+
+[node name="RoundsLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "对战局数"
+
+[node name="MatchRounds" type="SpinBox" parent="LocalSetup/Rules"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 1.0
+max_value = 15.0
+value = 3.0
+
+[node name="MapLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "地图"
+
+[node name="MatchMap" type="OptionButton" parent="LocalSetup/Rules"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 3
+selected = 1
+item_count = 2
+popup/item_0/text = "经典地图"
+popup/item_0/id = 0
+popup/item_1/text = "每局随机迷宫"
+popup/item_1/id = 1
+
+[node name="StartLocal" type="Button" parent="LocalSetup"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+text = "开始对战"
+
+[node name="LocalBack" type="Button" parent="LocalSetup"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 48)
+text = "返回"
+
 [node name="Lan" type="VBoxContainer" parent="."]
 unique_name_in_owner = true
 visible = false

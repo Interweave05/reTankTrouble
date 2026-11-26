@@ -21,7 +21,7 @@ GameSession="*res://network/game_session.gd"
 [display]
 
 window/size/viewport_width=960
-window/size/viewport_height=692
+window/size/viewport_height=755
 window/stretch/mode="canvas_items"
 
 [input]

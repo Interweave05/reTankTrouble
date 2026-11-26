@@ -1,10 +1,12 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://arena/arena.gd" id="1_arena"]
 [ext_resource type="Script" path="res://arena/maze.gd" id="2_maze"]
 [ext_resource type="PackedScene" path="res://tank/tank.tscn" id="3_tank"]
+[ext_resource type="PackedScene" path="res://arena/arena_hud.tscn" id="4_hud"]
 
 [node name="Arena" type="Node2D"]
+position = Vector2(0, 32)
 script = ExtResource("1_arena")
 
 [node name="Maze" type="Node2D" parent="."]
@@ -20,26 +22,4 @@ position = Vector2(880, 474)
 rotation = 3.1415927
 hull_color = Color(0.67, 0.24, 0.2, 1)
 
-[node name="HUD" type="CanvasLayer" parent="."]
-
-[node name="Health" type="Label" parent="HUD"]
-offset_left = 30.0
-offset_top = 633.0
-offset_right = 930.0
-offset_bottom = 657.0
-mouse_filter = 2
-theme_override_colors/font_color = Color(0.23, 0.24, 0.21, 1)
-theme_override_font_sizes/font_size = 18
-text = "GREEN  3/3         RED  3/3"
-horizontal_alignment = 1
-
-[node name="Controls" type="Label" parent="HUD"]
-offset_left = 30.0
-offset_top = 662.0
-offset_right = 930.0
-offset_bottom = 687.0
-mouse_filter = 2
-theme_override_colors/font_color = Color(0.23, 0.24, 0.21, 1)
-theme_override_font_sizes/font_size = 17
-text = "GREEN  WASD + SPACE     /     RED  Arrows + ENTER     /     ESC Menu"
-horizontal_alignment = 1
+[node name="HUD" parent="." instance=ExtResource("4_hud")]

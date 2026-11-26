@@ -3,6 +3,8 @@ extends Node2D
 
 const FLOOR_COLOR := Color("#e7e7e2")
 const WALL_COLOR := Color("#393a36")
+const GRID_SIZE := Vector2i(9, 6)
+const DIRECTIONS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 
 @export var size := Vector2(900, 600):
 	set(value):
@@ -17,6 +19,61 @@ const WALL_COLOR := Color("#393a36")
 	set(value):
 		wall_points = value
 		queue_redraw()
+
+
+func randomize_layout(green_spawn: Vector2, red_spawn: Vector2, layout_seed: int) -> void:
+	# Grid cells are the clear spaces. Wall keys occupy the edges between them.
+	var cell_size := size / Vector2(GRID_SIZE)
+	var green_exit := Vector2i(green_spawn / cell_size) * 2 + Vector2i.ONE + Vector2i.RIGHT
+	var red_exit := Vector2i(red_spawn / cell_size) * 2 + Vector2i.ONE + Vector2i.LEFT
+	var candidates: Array[Vector2i] = []
+	for y in range(GRID_SIZE.y):
+		for x in range(GRID_SIZE.x):
+			var center := Vector2i(x, y) * 2 + Vector2i.ONE
+			if x + 1 < GRID_SIZE.x:
+				candidates.append(center + Vector2i.RIGHT)
+			if y + 1 < GRID_SIZE.y:
+				candidates.append(center + Vector2i.DOWN)
+	candidates.erase(green_exit)
+	candidates.erase(red_exit)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = layout_seed
+	for index in range(candidates.size() - 1, 0, -1):
+		var other := rng.randi_range(0, index)
+		var edge := candidates[index]
+		candidates[index] = candidates[other]
+		candidates[other] = edge
+
+	var edges := {}
+	var target := rng.randi_range(20, 26)
+	var points := PackedVector2Array()
+	for edge in candidates:
+		edges[edge] = true
+		if not _grid_is_connected(edges):
+			edges.erase(edge)
+			continue
+
+		var half_wall := Vector2.DOWN if edge.x % 2 == 0 else Vector2.RIGHT
+		points.append((Vector2(edge) - half_wall) * cell_size * 0.5)
+		points.append((Vector2(edge) + half_wall) * cell_size * 0.5)
+		if edges.size() == target:
+			break
+	wall_points = points
+
+
+func _grid_is_connected(edges: Dictionary) -> bool:
+	var bounds := Rect2i(Vector2i.ZERO, GRID_SIZE)
+	var visited := {Vector2i.ZERO: true}
+	var pending: Array[Vector2i] = [Vector2i.ZERO]
+	while not pending.is_empty():
+		var cell: Vector2i = pending.pop_back()
+		for direction: Vector2i in DIRECTIONS:
+			var neighbor := cell + direction
+			var edge := cell * 2 + Vector2i.ONE + direction
+			if bounds.has_point(neighbor) and not edges.has(edge) and not visited.has(neighbor):
+				visited[neighbor] = true
+				pending.append(neighbor)
+	return visited.size() == GRID_SIZE.x * GRID_SIZE.y
 
 
 func _ready() -> void:

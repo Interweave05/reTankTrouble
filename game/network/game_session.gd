@@ -11,6 +11,14 @@ var guest_id := 0
 var epoch := 0
 var status := ""
 var guest_ready := false
+var match_health := 3
+var match_rounds := 3
+var match_random_maze := true
+var series_active := false
+var match_round := 1
+var match_score := Vector2i.ZERO
+var maze_seed := 0
+var host_address := ""
 var _peer: ENetMultiplayerPeer
 var _connect_timer: Timer
 
@@ -18,7 +26,6 @@ var _connect_timer: Timer
 func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-	multiplayer.connected_to_server.connect(_open_arena)
 	multiplayer.connection_failed.connect(_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	_connect_timer = Timer.new()
@@ -32,21 +39,61 @@ func is_online() -> bool:
 	return _peer != null
 
 
-func host() -> void:
+func start_local(health: int, rounds: int, random_maze: bool) -> void:
+	_configure_series(health, rounds, random_maze)
+	_open_arena()
+
+
+func next_round() -> void:
+	if is_online() and (not multiplayer.is_server() or not guest_ready):
+		return
+	if match_round == match_rounds:
+		match_round = 1
+		match_score = Vector2i.ZERO
+	else:
+		match_round += 1
+	maze_seed = randi()
+	if is_online():
+		epoch += 1
+		guest_ready = false
+		_send_round()
+	get_tree().reload_current_scene()
+
+
+func host(health: int, rounds: int, random_maze: bool) -> Error:
 	close_room()
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(PORT, 1) != OK:
+	var error := peer.create_server(PORT, 1)
+	if error != OK:
 		_set_status("无法创建房间，请检查 UDP 端口 %d 是否被占用。" % PORT)
-		return
+		return error
+	_configure_series(health, rounds, random_maze)
 	_peer = peer
 	multiplayer.multiplayer_peer = peer
 	var addresses := IP.get_local_addresses()
-	var ipv4 := []
+	var ipv4: Array[String] = []
+	var link_local: Array[String] = []
 	for address in addresses:
 		if address.is_valid_ip_address() and not address.contains(":") and not address.begins_with("127."):
-			ipv4.append(address)
-	var host_address := " / ".join(ipv4) if not ipv4.is_empty() else "127.0.0.1"
-	_set_status("房间已创建，等待玩家加入。\n主机 IP  %s\nUDP  %d" % [host_address, PORT])
+			if address.begins_with("169.254."):
+				link_local.append(address)
+			else:
+				ipv4.append(address)
+	if ipv4.is_empty():
+		ipv4 = link_local
+	host_address = " / ".join(ipv4) if not ipv4.is_empty() else "127.0.0.1"
+	_open_arena()
+	return OK
+
+
+func _configure_series(health: int, rounds: int, random_maze: bool) -> void:
+	match_health = clampi(health, 1, 10)
+	match_rounds = clampi(rounds, 1, 15)
+	match_random_maze = random_maze
+	series_active = true
+	match_round = 1
+	match_score = Vector2i.ZERO
+	maze_seed = randi()
 
 
 func join(address: String) -> void:
@@ -74,6 +121,8 @@ func close_room(message := "") -> void:
 	guest_id = 0
 	guest_ready = false
 	epoch = 0
+	series_active = false
+	host_address = ""
 	_set_status(message)
 
 
@@ -82,17 +131,17 @@ func return_to_menu(message := "") -> void:
 	get_tree().change_scene_to_file(MENU_PATH)
 
 
-func rematch() -> void:
-	epoch += 1
-	guest_ready = false
-	_begin_rematch.rpc_id(guest_id, epoch)
-	get_tree().reload_current_scene()
-
-
 func _on_peer_connected(peer_id: int) -> void:
 	if is_online() and multiplayer.is_server():
 		guest_id = peer_id
-		_open_arena()
+		_send_round()
+
+
+func _send_round() -> void:
+	_begin_round.rpc_id(
+		guest_id, epoch, match_health, match_rounds, match_random_maze,
+		match_round, match_score, maze_seed,
+	)
 
 
 func _open_arena() -> void:
@@ -108,6 +157,7 @@ func _connection_failed() -> void:
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	if peer_id == guest_id:
+		guest_ready = false
 		return_to_menu.call_deferred("对手已离开房间。")
 
 
@@ -122,9 +172,21 @@ func _set_status(message: String) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _begin_rematch(round_id: int) -> void:
+func _begin_round(
+	round_id: int, health: int, rounds: int, random_maze: bool,
+	current_round: int, score: Vector2i, layout_seed: int,
+) -> void:
+	if not is_online() or multiplayer.is_server():
+		return
 	epoch = round_id
-	get_tree().reload_current_scene()
+	match_health = clampi(health, 1, 10)
+	match_rounds = clampi(rounds, 1, 15)
+	match_random_maze = random_maze
+	match_round = clampi(current_round, 1, match_rounds)
+	match_score = score
+	maze_seed = layout_seed
+	series_active = true
+	_open_arena()
 
 
 @rpc("any_peer", "call_remote", "reliable")
