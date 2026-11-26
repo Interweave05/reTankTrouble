@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://menu/main_menu.gd" id="1_menu"]
 
@@ -43,22 +43,37 @@ corner_radius_top_right = 4
 corner_radius_bottom_left = 4
 corner_radius_bottom_right = 4
 
+[sub_resource type="StyleBoxFlat" id="TooltipBox"]
+content_margin_left = 10.0
+content_margin_top = 6.0
+content_margin_right = 10.0
+content_margin_bottom = 6.0
+bg_color = Color(0.18, 0.21, 0.17, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
 [sub_resource type="Theme" id="MenuTheme"]
 default_font_size = 19
 Button/colors/font_color = Color(0.16, 0.19, 0.15, 1)
 Button/colors/font_hover_color = Color(0.16, 0.19, 0.15, 1)
+Button/colors/font_hover_pressed_color = Color(0.13, 0.29, 0.13, 1)
 Button/colors/font_focus_color = Color(0.16, 0.19, 0.15, 1)
 Button/colors/font_pressed_color = Color(0.13, 0.29, 0.13, 1)
 Button/styles/normal = SubResource("ButtonNormal")
 Button/styles/hover = SubResource("ButtonHover")
+Button/styles/hover_pressed = SubResource("ButtonHover")
 Button/styles/pressed = SubResource("ButtonHover")
 Button/styles/focus = SubResource("ButtonFocus")
 CheckButton/colors/font_color = Color(0.16, 0.19, 0.15, 1)
 CheckButton/colors/font_hover_color = Color(0.16, 0.19, 0.15, 1)
+CheckButton/colors/font_hover_pressed_color = Color(0.13, 0.29, 0.13, 1)
 CheckButton/colors/font_focus_color = Color(0.16, 0.19, 0.15, 1)
 CheckButton/colors/font_pressed_color = Color(0.16, 0.19, 0.15, 1)
 CheckButton/styles/normal = SubResource("ButtonNormal")
 CheckButton/styles/hover = SubResource("ButtonHover")
+CheckButton/styles/hover_pressed = SubResource("ButtonHover")
 CheckButton/styles/pressed = SubResource("ButtonNormal")
 CheckButton/styles/focus = SubResource("ButtonFocus")
 Label/colors/font_color = Color(0.18, 0.21, 0.17, 1)
@@ -67,6 +82,9 @@ LineEdit/colors/font_placeholder_color = Color(0.38, 0.41, 0.38, 1)
 LineEdit/colors/caret_color = Color(0.16, 0.19, 0.15, 1)
 LineEdit/styles/normal = SubResource("AddressBox")
 LineEdit/styles/focus = SubResource("ButtonFocus")
+TooltipLabel/colors/font_color = Color(0.98, 0.98, 0.95, 1)
+TooltipLabel/font_sizes/font_size = 16
+TooltipPanel/styles/panel = SubResource("TooltipBox")
 
 [node name="MainMenu" type="Control"]
 layout_mode = 3
