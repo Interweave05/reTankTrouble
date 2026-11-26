@@ -5,8 +5,10 @@ signal health_changed(remaining: int)
 
 const BULLET_SCENE := preload("res://projectile/bullet.tscn")
 const FIRE_COOLDOWN := 0.35
+const HIT_DURATION := 0.18
 const DESTRUCTION_DURATION := 0.4
-const FRAGMENT_OFFSETS := [
+const DESTRUCTION_SCALE := 1.18
+const BURST_OFFSETS := [
 	Vector2(-24, -12), Vector2(-10, 22), Vector2(13, -23),
 	Vector2(26, 6), Vector2(11, 18),
 ]
@@ -22,6 +24,8 @@ const FRAGMENT_OFFSETS := [
 var _throttle := 0.0
 var _steering := 0.0
 var _fire_cooldown := 0.0
+var _hit_progress := 1.0
+var _hit_tween: Tween
 var _destruction_progress := 0.0
 
 @onready var _muzzle: Marker2D = $Muzzle
@@ -32,9 +36,15 @@ func take_damage(amount: int) -> void:
 	if health == 0 or amount <= 0:
 		return
 	health = maxi(0, health - amount)
+	if _hit_tween:
+		_hit_tween.kill()
 	if health == 0:
 		queue_redraw()
 		create_tween().tween_method(_update_destruction, 0.0, 1.0, DESTRUCTION_DURATION)
+	else:
+		_update_hit(0.0)
+		_hit_tween = create_tween()
+		_hit_tween.tween_method(_update_hit, 0.0, 1.0, HIT_DURATION)
 	health_changed.emit(health)
 
 
@@ -67,12 +77,26 @@ func _draw() -> void:
 		return
 
 	var tracks := Color("#313530")
+	var flash := (1.0 - _hit_progress) ** 2
+	var body_color := hull_color.lerp(Color("#fff3c8"), 0.82 * flash)
 	draw_rect(Rect2(-15, -12, 30, 5), tracks)
 	draw_rect(Rect2(-15, 7, 30, 5), tracks)
-	draw_rect(Rect2(-13, -9, 26, 18), hull_color)
-	draw_rect(Rect2(-9, -6, 6, 12), hull_color.lightened(0.22))
-	draw_rect(Rect2(1, -2, 19, 4), hull_color.darkened(0.24))
-	draw_circle(Vector2.ZERO, 6.0, hull_color.darkened(0.12))
+	draw_rect(Rect2(-13, -9, 26, 18), body_color)
+	draw_rect(Rect2(-9, -6, 6, 12), body_color.lightened(0.22))
+	draw_rect(Rect2(1, -2, 19, 4), body_color.darkened(0.24))
+	draw_circle(Vector2.ZERO, 6.0, body_color.darkened(0.12))
+
+	if _hit_progress < 1.0:
+		var spark_color := Color(0.87, 0.47, 0.10, 1.0 - _hit_progress)
+		var spread := lerpf(0.65, 1.15, _hit_progress)
+		for offset: Vector2 in BURST_OFFSETS:
+			var start := offset * spread
+			draw_line(start, start + offset.normalized() * 5.0, spark_color, 2.0, true)
+
+
+func _update_hit(progress: float) -> void:
+	_hit_progress = progress
+	queue_redraw()
 
 
 func _update_destruction(progress: float) -> void:
@@ -85,6 +109,7 @@ func _draw_destruction() -> void:
 	if progress >= 1.0:
 		return
 
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * DESTRUCTION_SCALE)
 	var flash := maxf(0.0, 1.0 - progress * 4.0)
 	if flash > 0.0:
 		draw_circle(Vector2.ZERO, lerpf(10.0, 15.0, 1.0 - flash),
@@ -94,6 +119,6 @@ func _draw_destruction() -> void:
 	var fragment_color := hull_color.darkened(0.45)
 	fragment_color.a = 1.0 - progress
 	var spread := lerpf(0.35, 1.0, 1.0 - (1.0 - progress) ** 2)
-	for offset: Vector2 in FRAGMENT_OFFSETS:
+	for offset: Vector2 in BURST_OFFSETS:
 		var center := offset * spread
 		draw_rect(Rect2(center - Vector2(2, 1.5), Vector2(4, 3)), fragment_color)
