@@ -1,15 +1,41 @@
 @tool
 extends CharacterBody2D
 
+signal health_changed(remaining: int)
+
+const BULLET_SCENE := preload("res://projectile/bullet.tscn")
+const FIRE_COOLDOWN := 0.35
+const DESTRUCTION_DURATION := 0.4
+const FRAGMENT_OFFSETS := [
+	Vector2(-24, -12), Vector2(-10, 22), Vector2(13, -23),
+	Vector2(26, 6), Vector2(11, 18),
+]
+
 @export var hull_color := Color("#438348"):
 	set(value):
 		hull_color = value
 		queue_redraw()
 @export var max_speed := 155.0
 @export var max_turn_speed := 3.0
+@export_range(1, 99) var max_health := 3
 
 var _throttle := 0.0
 var _steering := 0.0
+var _fire_cooldown := 0.0
+var _destruction_progress := 0.0
+
+@onready var _muzzle: Marker2D = $Muzzle
+@onready var health := max_health
+
+
+func take_damage(amount: int) -> void:
+	if health == 0 or amount <= 0:
+		return
+	health = maxi(0, health - amount)
+	if health == 0:
+		queue_redraw()
+		create_tween().tween_method(_update_destruction, 0.0, 1.0, DESTRUCTION_DURATION)
+	health_changed.emit(health)
 
 
 func set_drive(throttle: float, steering: float) -> void:
@@ -17,14 +43,29 @@ func set_drive(throttle: float, steering: float) -> void:
 	_steering = clampf(steering, -1.0, 1.0)
 
 
-func _physics_process(delta: float) -> void:
-	if Engine.is_editor_hint():
+func try_fire() -> void:
+	if health == 0 or _fire_cooldown > 0.0:
 		return
+
+	_fire_cooldown = FIRE_COOLDOWN
+	var bullet := BULLET_SCENE.instantiate()
+	get_parent().add_child(bullet)
+	bullet.launch(self, _muzzle.global_position, global_transform.x)
+
+
+func _physics_process(delta: float) -> void:
+	if Engine.is_editor_hint() or health == 0:
+		return
+	_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
 	rotation = wrapf(rotation + _steering * max_turn_speed * delta, -PI, PI)
 	move_and_collide(transform.x * _throttle * max_speed * delta)
 
 
 func _draw() -> void:
+	if not Engine.is_editor_hint() and health == 0:
+		_draw_destruction()
+		return
+
 	var tracks := Color("#313530")
 	draw_rect(Rect2(-15, -12, 30, 5), tracks)
 	draw_rect(Rect2(-15, 7, 30, 5), tracks)
@@ -32,3 +73,27 @@ func _draw() -> void:
 	draw_rect(Rect2(-9, -6, 6, 12), hull_color.lightened(0.22))
 	draw_rect(Rect2(1, -2, 19, 4), hull_color.darkened(0.24))
 	draw_circle(Vector2.ZERO, 6.0, hull_color.darkened(0.12))
+
+
+func _update_destruction(progress: float) -> void:
+	_destruction_progress = progress
+	queue_redraw()
+
+
+func _draw_destruction() -> void:
+	var progress := _destruction_progress
+	if progress >= 1.0:
+		return
+
+	var flash := maxf(0.0, 1.0 - progress * 4.0)
+	if flash > 0.0:
+		draw_circle(Vector2.ZERO, lerpf(10.0, 15.0, 1.0 - flash),
+			Color(0.88, 0.53, 0.17, 0.72 * flash), true, -1.0, true)
+		draw_circle(Vector2.ZERO, 6.0, Color(1.0, 0.85, 0.54, flash), true, -1.0, true)
+
+	var fragment_color := hull_color.darkened(0.45)
+	fragment_color.a = 1.0 - progress
+	var spread := lerpf(0.35, 1.0, 1.0 - (1.0 - progress) ** 2)
+	for offset: Vector2 in FRAGMENT_OFFSETS:
+		var center := offset * spread
+		draw_rect(Rect2(center - Vector2(2, 1.5), Vector2(4, 3)), fragment_color)

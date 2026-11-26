@@ -20,6 +20,17 @@ window/size/viewport_width=960
 window/size/viewport_height=692
 window/stretch/mode="canvas_items"
 
+[input]
+
+green_fire={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":32)]
+}
+red_fire={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":4194309)]
+}
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"

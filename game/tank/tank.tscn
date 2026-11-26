@@ -6,8 +6,13 @@
 radius = 21.0
 
 [node name="Tank" type="CharacterBody2D"]
+collision_layer = 2
+collision_mask = 3
 motion_mode = 1
 script = ExtResource("1_tank")
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="."]
 shape = SubResource("CircleShape2D_tank")
+
+[node name="Muzzle" type="Marker2D" parent="."]
+position = Vector2(26, 0)

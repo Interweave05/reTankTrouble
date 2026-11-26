@@ -22,13 +22,24 @@ hull_color = Color(0.67, 0.24, 0.2, 1)
 
 [node name="HUD" type="CanvasLayer" parent="."]
 
+[node name="Health" type="Label" parent="HUD"]
+offset_left = 30.0
+offset_top = 633.0
+offset_right = 930.0
+offset_bottom = 657.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.23, 0.24, 0.21, 1)
+theme_override_font_sizes/font_size = 18
+text = "GREEN  3/3         RED  3/3"
+horizontal_alignment = 1
+
 [node name="Controls" type="Label" parent="HUD"]
 offset_left = 30.0
-offset_top = 644.0
+offset_top = 662.0
 offset_right = 930.0
-offset_bottom = 675.0
+offset_bottom = 687.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.23, 0.24, 0.21, 1)
 theme_override_font_sizes/font_size = 17
-text = "GREEN  W A S D     /     RED  Arrow keys"
+text = "GREEN  W A S D + SPACE     /     RED  Arrow keys + ENTER"
 horizontal_alignment = 1
