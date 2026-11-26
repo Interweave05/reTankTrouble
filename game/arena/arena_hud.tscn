@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://arena/arena_hud.gd" id="1_hud"]
 [ext_resource type="Script" path="res://arena/tank_portrait.gd" id="2_portrait"]
@@ -48,6 +48,35 @@ corner_radius_bottom_right = 4
 
 [sub_resource type="StyleBoxFlat" id="GreenPanel"]
 bg_color = Color(0.9, 0.93, 0.87, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="ResultCard"]
+bg_color = Color(0.98, 0.98, 0.95, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.41, 0.44, 0.39, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+shadow_color = Color(0.13, 0.15, 0.12, 0.24)
+shadow_size = 8
+shadow_offset = Vector2(0, 4)
+
+[sub_resource type="StyleBoxFlat" id="ResultAction"]
+bg_color = Color(0.22, 0.29, 0.22, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="ResultActionHover"]
+bg_color = Color(0.3, 0.38, 0.29, 1)
 corner_radius_top_left = 4
 corner_radius_top_right = 4
 corner_radius_bottom_left = 4
@@ -228,6 +257,63 @@ theme_override_font_sizes/font_size = 13
 text = ""
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="RoundResult" type="ColorRect" parent="."]
+visible = false
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 27.0
+offset_top = 56.0
+offset_right = -27.0
+offset_bottom = -98.0
+color = Color(0.14, 0.17, 0.14, 0.17)
+
+[node name="Card" type="Panel" parent="RoundResult"]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -192.0
+offset_top = -84.0
+offset_right = 192.0
+offset_bottom = 84.0
+theme_override_styles/panel = SubResource("ResultCard")
+
+[node name="Title" type="Label" parent="RoundResult/Card"]
+offset_left = 22.0
+offset_top = 18.0
+offset_right = 362.0
+offset_bottom = 60.0
+theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_font_sizes/font_size = 28
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Detail" type="Label" parent="RoundResult/Card"]
+offset_left = 22.0
+offset_top = 62.0
+offset_right = 362.0
+offset_bottom = 93.0
+theme_override_colors/font_color = Color(0.29, 0.32, 0.27, 1)
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Advance" type="Button" parent="RoundResult/Card"]
+offset_left = 72.0
+offset_top = 106.0
+offset_right = 312.0
+offset_bottom = 146.0
+focus_mode = 0
+theme_override_colors/font_color = Color(0.98, 0.98, 0.95, 1)
+theme_override_colors/font_hover_color = Color(0.98, 0.98, 0.95, 1)
+theme_override_colors/font_pressed_color = Color(0.98, 0.98, 0.95, 1)
+theme_override_colors/font_disabled_color = Color(0.29, 0.32, 0.27, 1)
+theme_override_font_sizes/font_size = 16
+theme_override_styles/normal = SubResource("ResultAction")
+theme_override_styles/hover = SubResource("ResultActionHover")
+theme_override_styles/pressed = SubResource("ResultAction")
+theme_override_styles/disabled = SubResource("GreenPanel")
 
 [node name="Guide" type="Panel" parent="."]
 offset_left = 504.0

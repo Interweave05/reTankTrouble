@@ -207,6 +207,18 @@ func fire_guest(round_id: int) -> void:
 		arena.receive_guest_fire()
 
 
+@rpc("any_peer", "call_remote", "reliable")
+func confirm_guest_next_round(round_id: int) -> void:
+	if _is_guest(round_id):
+		arena.confirm_next_round(false)
+
+
+@rpc("authority", "call_remote", "reliable")
+func show_next_round_votes(round_id: int, host: bool, guest: bool) -> void:
+	if round_id == epoch and is_instance_valid(arena):
+		arena.apply_next_round_votes(host, guest)
+
+
 func _is_guest(round_id: int) -> bool:
 	return multiplayer.is_server() and multiplayer.get_remote_sender_id() == guest_id \
 		and round_id == epoch and guest_ready and is_instance_valid(arena)

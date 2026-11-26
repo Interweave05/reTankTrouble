@@ -5,12 +5,16 @@ extends Node2D
 @onready var hud := $HUD
 
 var _round_finished := false
+var _host_confirmed := false
+var _guest_confirmed := false
 var _guest_drive := Vector2i.ZERO
 var _guest_drive_timeout := 0.0
 var _guest_fire := false
 var _ticks := 0
 var _remote_shots := PackedVector2Array()
 var _shot_display: Node2D
+
+@onready var _round_countdown: Timer = $RoundCountdown
 
 
 func _enter_tree() -> void:
@@ -28,6 +32,9 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	GameSession.arena = self
+	set_process(false)
+	_round_countdown.timeout.connect(_request_next_round)
+	hud.next_round_requested.connect(_request_next_round)
 	green.health_changed.connect(_on_health_changed)
 	red.health_changed.connect(_on_health_changed)
 	hud.set_context(GameSession.is_online(), multiplayer.is_server(), GameSession.host_address)
@@ -54,6 +61,10 @@ func _physics_process(delta: float) -> void:
 		_step_online(delta)
 	elif not _round_finished:
 		_step_local()
+
+
+func _process(_delta: float) -> void:
+	hud.set_round_countdown(ceili(_round_countdown.time_left))
 
 
 func _step_local() -> void:
@@ -144,10 +155,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if _round_finished and event.physical_keycode == KEY_R:
-		if GameSession.series_active:
-			GameSession.next_round()
-		elif not GameSession.is_online():
-			get_tree().reload_current_scene()
+		_request_next_round()
 	elif event.physical_keycode == KEY_F1:
 		hud.toggle_guide()
 	elif hud.guide_is_open():
@@ -188,7 +196,16 @@ func _finish_round() -> void:
 		result = "绿方赢得本局"
 	if GameSession.series_active:
 		result = _record_series_result(result)
-	hud.set_status(result)
+	var series_finished := GameSession.series_active and GameSession.match_round == GameSession.match_rounds
+	var online := GameSession.is_online()
+	hud.show_round_result(result, online, series_finished)
+	if online:
+		hud.set_next_round_votes(_host_confirmed, _guest_confirmed, multiplayer.is_server())
+	elif not series_finished:
+		_round_countdown.start()
+		hud.set_round_countdown(ceili(_round_countdown.time_left))
+		set_process(true)
+
 
 func _record_series_result(result: String) -> String:
 	if green.health > 0:
@@ -205,6 +222,48 @@ func _record_series_result(result: String) -> String:
 	if score.y > score.x:
 		return "红方赢得对战"
 	return "总比分打平"
+
+
+func _request_next_round() -> void:
+	if not _round_finished or not is_inside_tree():
+		return
+	if not GameSession.is_online():
+		_round_countdown.stop()
+		set_process(false)
+		_advance_round()
+	elif multiplayer.is_server():
+		confirm_next_round(true)
+	elif not _guest_confirmed:
+		GameSession.confirm_guest_next_round.rpc_id(1, GameSession.epoch)
+
+
+func confirm_next_round(from_host: bool) -> void:
+	if not _round_finished or not GameSession.guest_ready:
+		return
+	if (_host_confirmed if from_host else _guest_confirmed):
+		return
+	apply_next_round_votes(_host_confirmed or from_host, _guest_confirmed or not from_host)
+	GameSession.show_next_round_votes.rpc_id(
+		GameSession.guest_id, GameSession.epoch, _host_confirmed, _guest_confirmed,
+	)
+	if _host_confirmed and _guest_confirmed:
+		_advance_round.call_deferred()
+
+
+func apply_next_round_votes(host: bool, guest: bool) -> void:
+	_host_confirmed = host
+	_guest_confirmed = guest
+	if _round_finished:
+		hud.set_next_round_votes(host, guest, multiplayer.is_server())
+
+
+func _advance_round() -> void:
+	if not is_inside_tree():
+		return
+	if GameSession.series_active:
+		GameSession.next_round()
+	elif not GameSession.is_online():
+		get_tree().reload_current_scene()
 
 
 func _axis(negative: int, positive: int) -> float:

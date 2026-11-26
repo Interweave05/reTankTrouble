@@ -23,3 +23,7 @@ rotation = 3.1415927
 hull_color = Color(0.67, 0.24, 0.2, 1)
 
 [node name="HUD" parent="." instance=ExtResource("4_hud")]
+
+[node name="RoundCountdown" type="Timer" parent="."]
+wait_time = 3.0
+one_shot = true
