@@ -47,7 +47,7 @@ func _ready() -> void:
 
 func _setup_online() -> void:
 	if multiplayer.is_server():
-		hud.set_status("等待玩家加入")
+		hud.set_status("等待玩家加入" if GameSession.room_discoverable else "搜索不可用，请通过 IP 加入")
 		return
 	green.set_physics_process(false)
 	red.set_physics_process(false)

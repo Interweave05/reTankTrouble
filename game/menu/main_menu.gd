@@ -1,6 +1,7 @@
 extends Control
 
 const SETTINGS_PATH := "user://settings.cfg"
+const LanDiscovery := preload("res://network/lan_discovery.gd")
 const WALLS := [
 	Vector4(42, 40, 240, 40), Vector4(42, 40, 42, 205),
 	Vector4(42, 145, 180, 145), Vector4(180, 145, 180, 235),
@@ -20,6 +21,8 @@ const WALLS := [
 @onready var match_density: OptionButton = %MatchDensity
 @onready var match_self_damage: CheckButton = %MatchSelfDamage
 @onready var lan: VBoxContainer = %Lan
+@onready var join_setup: VBoxContainer = %JoinSetup
+@onready var room_list: ItemList = %RoomList
 @onready var settings: VBoxContainer = %Settings
 @onready var address: LineEdit = %Address
 @onready var status_label: Label = %Status
@@ -28,10 +31,13 @@ const WALLS := [
 @onready var settings_status: Label = %SettingsStatus
 
 var _hosting := false
+var _room_search := LanDiscovery.new()
 
 
 func _ready() -> void:
 	GameSession.status_changed.connect(_update_status)
+	add_child(_room_search)
+	_room_search.rooms_changed.connect(_show_rooms)
 	match_health.value = GameSession.match_health
 	match_rounds.value = GameSession.match_rounds
 	match_map.select(1 if GameSession.match_random_maze else 0)
@@ -46,8 +52,13 @@ func _ready() -> void:
 	%Options.pressed.connect(func(): _show_panel(settings, fullscreen))
 	%Quit.pressed.connect(func(): get_tree().quit())
 	%Host.pressed.connect(func(): _show_setup(true))
-	%Join.pressed.connect(_join_room)
-	address.text_submitted.connect(func(_text: String): _join_room())
+	%Join.pressed.connect(_show_join_setup)
+	%JoinSelected.pressed.connect(_join_selected_room)
+	room_list.item_selected.connect(func(_index: int): _update_join_buttons())
+	room_list.item_activated.connect(func(_index: int): _join_selected_room())
+	%JoinManual.pressed.connect(_join_manual)
+	address.text_submitted.connect(func(_text: String): _join_manual())
+	%JoinBack.pressed.connect(_return_home)
 	%LanBack.pressed.connect(_return_home)
 	%SettingsBack.pressed.connect(_return_home)
 	_load_settings()
@@ -78,14 +89,21 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _show_panel(panel: Control, focus: Control) -> void:
+	if join_setup.visible and panel != join_setup:
+		_room_search.stop()
 	home.visible = panel == home
 	local_setup.visible = panel == local_setup
 	lan.visible = panel == lan
+	join_setup.visible = panel == join_setup
 	settings.visible = panel == settings
 	focus.grab_focus()
 
 
 func _return_home() -> void:
+	if join_setup.visible:
+		GameSession.close_room()
+		_show_panel(lan, %Join)
+		return
 	if local_setup.visible and _hosting:
 		_show_panel(lan, %Host)
 		return
@@ -122,12 +140,49 @@ func _update_density_option(map_index: int) -> void:
 	match_density.disabled = map_index == 0
 
 
-func _join_room() -> void:
-	GameSession.join(address.text.strip_edges())
+func _show_join_setup() -> void:
+	GameSession.close_room()
+	_show_rooms([])
+	_show_panel(join_setup, room_list)
+	if _room_search.search_rooms() != OK:
+		%DiscoveryStatus.text = "无法启动搜索，可以输入主机 IP 加入。"
+
+
+func _show_rooms(addresses: Array[String]) -> void:
+	var selected := room_list.get_selected_items()
+	var previous := room_list.get_item_text(selected[0]) if not selected.is_empty() else ""
+	room_list.clear()
+	for room_address in addresses:
+		var index := room_list.add_item(room_address)
+		if room_address == previous:
+			room_list.select(index)
+	if not addresses.is_empty() and room_list.get_selected_items().is_empty():
+		room_list.select(0)
+	%DiscoveryStatus.text = "正在搜索局域网房间…" if addresses.is_empty() else "找到 %d 个可加入的房间" % addresses.size()
+	_update_join_buttons()
+
+
+func _join_selected_room() -> void:
+	var selected := room_list.get_selected_items()
+	if not selected.is_empty() and not GameSession.is_online():
+		GameSession.join(room_list.get_item_text(selected[0]))
+
+
+func _join_manual() -> void:
+	if not GameSession.is_online():
+		GameSession.join(address.text.strip_edges())
+
+
+func _update_join_buttons() -> void:
+	var busy := GameSession.is_online()
+	%JoinSelected.disabled = busy or room_list.get_selected_items().is_empty()
+	%JoinManual.disabled = busy
 
 
 func _update_status(message: String) -> void:
 	status_label.text = message
+	%JoinStatus.text = message
+	_update_join_buttons()
 
 
 func _load_settings() -> void:

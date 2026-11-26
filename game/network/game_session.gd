@@ -6,6 +6,7 @@ const PORT := 27042
 const ARENA_PATH := "res://arena/arena.tscn"
 const MENU_PATH := "res://menu/main_menu.tscn"
 const DEFAULT_MAP_DENSITY := 1
+const LanDiscovery := preload("res://network/lan_discovery.gd")
 
 var arena: Node
 var guest_id := 0
@@ -22,8 +23,10 @@ var match_round := 1
 var match_score := Vector2i.ZERO
 var maze_seed := 0
 var host_address := ""
+var room_discoverable := false
 var _peer: ENetMultiplayerPeer
 var _connect_timer: Timer
+var _room_advertiser := LanDiscovery.new()
 
 
 func _ready() -> void:
@@ -36,6 +39,7 @@ func _ready() -> void:
 	_connect_timer.wait_time = 8.0
 	_connect_timer.timeout.connect(_connection_failed)
 	add_child(_connect_timer)
+	add_child(_room_advertiser)
 
 
 func is_online() -> bool:
@@ -91,6 +95,7 @@ func host(
 	if ipv4.is_empty():
 		ipv4 = link_local
 	host_address = " / ".join(ipv4) if not ipv4.is_empty() else "127.0.0.1"
+	room_discoverable = _room_advertiser.advertise_room() == OK
 	_open_arena()
 	return OK
 
@@ -126,6 +131,7 @@ func join(address: String) -> void:
 
 func close_room(message := "") -> void:
 	_connect_timer.stop()
+	_room_advertiser.stop()
 	if _peer != null:
 		var peer := _peer
 		_peer = null
@@ -136,6 +142,7 @@ func close_room(message := "") -> void:
 	epoch = 0
 	series_active = false
 	host_address = ""
+	room_discoverable = false
 	_set_status(message)
 
 
@@ -146,6 +153,8 @@ func return_to_menu(message := "") -> void:
 
 func _on_peer_connected(peer_id: int) -> void:
 	if is_online() and multiplayer.is_server():
+		_room_advertiser.stop()
+		room_discoverable = false
 		guest_id = peer_id
 		_send_round()
 

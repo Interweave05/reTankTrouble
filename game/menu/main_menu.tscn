@@ -78,6 +78,17 @@ CheckButton/styles/hover = SubResource("ButtonHover")
 CheckButton/styles/hover_pressed = SubResource("ButtonHover")
 CheckButton/styles/pressed = SubResource("ButtonNormal")
 CheckButton/styles/focus = SubResource("ButtonFocus")
+ItemList/colors/font_color = Color(0.16, 0.19, 0.15, 1)
+ItemList/colors/font_hovered_color = Color(0.16, 0.19, 0.15, 1)
+ItemList/colors/font_selected_color = Color(0.13, 0.29, 0.13, 1)
+ItemList/colors/font_hovered_selected_color = Color(0.13, 0.29, 0.13, 1)
+ItemList/styles/panel = SubResource("AddressBox")
+ItemList/styles/hovered = SubResource("ButtonHover")
+ItemList/styles/selected = SubResource("ButtonHover")
+ItemList/styles/selected_focus = SubResource("ButtonHover")
+ItemList/styles/hovered_selected = SubResource("ButtonHover")
+ItemList/styles/hovered_selected_focus = SubResource("ButtonHover")
+ItemList/styles/focus = SubResource("ButtonFocus")
 Label/colors/font_color = Color(0.18, 0.21, 0.17, 1)
 LineEdit/colors/font_color = Color(0.16, 0.19, 0.15, 1)
 LineEdit/colors/font_placeholder_color = Color(0.38, 0.41, 0.38, 1)
@@ -271,13 +282,6 @@ layout_mode = 2
 custom_minimum_size = Vector2(0, 52)
 text = "创建房间"
 
-[node name="Address" type="LineEdit" parent="Lan"]
-unique_name_in_owner = true
-layout_mode = 2
-custom_minimum_size = Vector2(0, 46)
-placeholder_text = "主机 IP，例如 192.168.1.12"
-max_length = 45
-
 [node name="Join" type="Button" parent="Lan"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -288,7 +292,7 @@ text = "加入房间"
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 16
-text = "在同一局域网内创建房间或输入主机 IP。"
+text = ""
 horizontal_alignment = 1
 autowrap_mode = 3
 
@@ -296,6 +300,71 @@ autowrap_mode = 3
 unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(0, 52)
+text = "返回"
+
+[node name="JoinSetup" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+offset_left = 260.0
+offset_top = 200.0
+offset_right = 700.0
+offset_bottom = 628.0
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="JoinSetup"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 25
+text = "加入房间"
+horizontal_alignment = 1
+
+[node name="DiscoveryStatus" type="Label" parent="JoinSetup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 1
+
+[node name="RoomList" type="ItemList" parent="JoinSetup"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 138)
+layout_mode = 2
+theme_override_constants/v_separation = 9
+
+[node name="JoinSelected" type="Button" parent="JoinSetup"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 48)
+disabled = true
+text = "加入选中的房间"
+
+[node name="Manual" type="HBoxContainer" parent="JoinSetup"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Address" type="LineEdit" parent="JoinSetup/Manual"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 44)
+size_flags_horizontal = 3
+placeholder_text = "主机 IP，例如 192.168.1.12"
+max_length = 45
+
+[node name="JoinManual" type="Button" parent="JoinSetup/Manual"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(128, 44)
+text = "按 IP 加入"
+
+[node name="JoinStatus" type="Label" parent="JoinSetup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="JoinBack" type="Button" parent="JoinSetup"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 48)
 text = "返回"
 
 [node name="Settings" type="VBoxContainer" parent="."]
