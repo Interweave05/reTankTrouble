@@ -260,12 +260,10 @@ vertical_alignment = 1
 
 [node name="RoundResult" type="ColorRect" parent="."]
 visible = false
-anchor_right = 1.0
-anchor_bottom = 1.0
 offset_left = 27.0
 offset_top = 56.0
-offset_right = -27.0
-offset_bottom = -98.0
+offset_right = 933.0
+offset_bottom = 657.0
 color = Color(0.14, 0.17, 0.14, 0.17)
 
 [node name="Card" type="Panel" parent="RoundResult"]
@@ -279,25 +277,61 @@ offset_right = 192.0
 offset_bottom = 84.0
 theme_override_styles/panel = SubResource("ResultCard")
 
-[node name="Title" type="Label" parent="RoundResult/Card"]
+[node name="Title" type="RichTextLabel" parent="RoundResult/Card"]
 offset_left = 22.0
 offset_top = 18.0
 offset_right = 362.0
 offset_bottom = 60.0
-theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
-theme_override_font_sizes/font_size = 28
+focus_mode = 0
+mouse_filter = 2
+theme_override_colors/default_color = Color(0.18, 0.21, 0.17, 1)
+theme_override_font_sizes/normal_font_size = 28
+bbcode_enabled = true
+scroll_active = false
+autowrap_mode = 0
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="Detail" type="Label" parent="RoundResult/Card"]
+[node name="Detail" type="RichTextLabel" parent="RoundResult/Card"]
 offset_left = 22.0
 offset_top = 62.0
 offset_right = 362.0
 offset_bottom = 93.0
-theme_override_colors/font_color = Color(0.29, 0.32, 0.27, 1)
-theme_override_font_sizes/font_size = 17
+focus_mode = 0
+mouse_filter = 2
+theme_override_colors/default_color = Color(0.29, 0.32, 0.27, 1)
+theme_override_font_sizes/normal_font_size = 17
+bbcode_enabled = true
+scroll_active = false
+autowrap_mode = 0
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="VoteStatus" type="RichTextLabel" parent="RoundResult/Card"]
+visible = false
+offset_left = 22.0
+offset_top = 91.0
+offset_right = 362.0
+offset_bottom = 113.0
+focus_mode = 0
+mouse_filter = 2
+theme_override_colors/default_color = Color(0.29, 0.32, 0.27, 1)
+theme_override_font_sizes/normal_font_size = 14
+bbcode_enabled = true
+scroll_active = false
+autowrap_mode = 0
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Summary" type="GridContainer" parent="RoundResult/Card"]
+visible = false
+offset_left = 32.0
+offset_top = 112.0
+offset_right = 548.0
+offset_bottom = 332.0
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 2
+columns = 3
 
 [node name="Advance" type="Button" parent="RoundResult/Card"]
 offset_left = 72.0

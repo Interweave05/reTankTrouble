@@ -130,6 +130,23 @@ func receive_guest_fire() -> void:
 	_guest_fire = true
 
 
+func record_tank_distance(tank: Node, distance: float) -> void:
+	GameSession.add_match_stat(tank == green, 0, distance)
+
+
+func record_tank_shot(tank: Node) -> void:
+	GameSession.add_match_stat(tank == green, 1, 1.0)
+
+
+func record_tank_hit(shooter: Node, damage: int) -> void:
+	GameSession.add_match_stat(shooter == green, 2, 1.0)
+	GameSession.add_match_stat(shooter == green, 3, damage)
+
+
+func record_wall_bounce(shooter: Node) -> void:
+	GameSession.add_match_stat(shooter == green, 4, 1.0)
+
+
 func _publish_snapshot() -> void:
 	var tanks := PackedFloat32Array([
 		green.position.x, green.position.y, green.rotation, green.health,
@@ -139,12 +156,17 @@ func _publish_snapshot() -> void:
 	for projectile: Node2D in get_tree().get_nodes_in_group("projectiles"):
 		if not projectile.is_queued_for_deletion():
 			shots.append(projectile.position)
-	GameSession.show_snapshot.rpc_id(GameSession.guest_id, GameSession.epoch, tanks, shots)
+	GameSession.show_snapshot.rpc_id(
+		GameSession.guest_id, GameSession.epoch, tanks, shots, GameSession.match_stats,
+	)
 
 
-func apply_snapshot(tanks: PackedFloat32Array, shots: PackedVector2Array) -> void:
-	if tanks.size() != 8:
+func apply_snapshot(
+	tanks: PackedFloat32Array, shots: PackedVector2Array, stats: PackedFloat32Array,
+) -> void:
+	if tanks.size() != 8 or stats.size() != GameSession.MATCH_STATS_SIZE:
 		return
+	GameSession.match_stats = stats
 	green.take_damage(green.health - int(tanks[3]))
 	red.take_damage(red.health - int(tanks[7]))
 	_snapshot_history.append({
@@ -252,7 +274,9 @@ func _finish_round() -> void:
 		result = _record_series_result(result)
 	var series_finished := GameSession.series_active and GameSession.match_round == GameSession.match_rounds
 	var online := GameSession.is_online()
-	hud.show_round_result(result, online, series_finished)
+	hud.show_round_result(
+		result, online, series_finished, GameSession.match_score, GameSession.match_stats,
+	)
 	if online:
 		hud.set_next_round_votes(_host_confirmed, _guest_confirmed, multiplayer.is_server())
 	elif not series_finished:

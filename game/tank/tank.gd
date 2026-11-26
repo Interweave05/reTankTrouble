@@ -61,6 +61,8 @@ func try_fire() -> void:
 	_fire_cooldown = FIRE_COOLDOWN
 	var bullet := BULLET_SCENE.instantiate()
 	get_parent().add_child(bullet)
+	if get_parent().has_method("record_tank_shot"):
+		get_parent().record_tank_shot(self)
 	bullet.launch(self, _muzzle.global_position, global_transform.x, self_damage_enabled)
 
 
@@ -69,7 +71,11 @@ func _physics_process(delta: float) -> void:
 		return
 	_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
 	rotation = wrapf(rotation + _steering * max_turn_speed * delta, -PI, PI)
+	var position_before_move := position
 	move_and_collide(transform.x * _throttle * max_speed * delta)
+	var distance := position.distance_to(position_before_move)
+	if distance > 0.0 and get_parent().has_method("record_tank_distance"):
+		get_parent().record_tank_distance(self, distance)
 
 
 func _draw() -> void:

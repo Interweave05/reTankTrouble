@@ -9,6 +9,7 @@ const DAMAGE := 1
 var _remaining_life := LIFETIME
 var _bounces_left := MAX_BOUNCES
 var _shooter: PhysicsBody2D
+var _self_damage_after_bounce := false
 
 
 func launch(
@@ -17,8 +18,9 @@ func launch(
 ) -> void:
 	global_position = shooter.global_position
 	add_collision_exception_with(shooter)
+	_shooter = shooter
 	if self_damage:
-		_shooter = shooter
+		_self_damage_after_bounce = true
 	velocity = direction.normalized() * SPEED
 
 	# Sweep from the hull to the muzzle so a barrel touching a wall cannot shoot through it.
@@ -47,9 +49,11 @@ func _physics_process(delta: float) -> void:
 			return
 
 		_bounces_left -= 1
-		if is_instance_valid(_shooter):
+		if _self_damage_after_bounce and is_instance_valid(_shooter):
 			remove_collision_exception_with(_shooter)
-			_shooter = null
+			_self_damage_after_bounce = false
+		if is_instance_valid(_shooter) and get_parent().has_method("record_wall_bounce"):
+			get_parent().record_wall_bounce(_shooter)
 		var normal := impact.get_normal()
 		velocity = velocity.bounce(normal)
 		remaining = impact.get_remainder().bounce(normal)
@@ -58,6 +62,9 @@ func _physics_process(delta: float) -> void:
 func _finish_impact(collider: Object) -> void:
 	queue_free()
 	if is_instance_valid(collider) and collider.has_method("take_damage"):
+		if int(collider.get("health")) > 0 and is_instance_valid(_shooter) \
+				and get_parent().has_method("record_tank_hit"):
+			get_parent().record_tank_hit(_shooter, DAMAGE)
 		collider.take_damage(DAMAGE)
 
 

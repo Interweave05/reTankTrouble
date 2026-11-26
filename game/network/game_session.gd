@@ -6,6 +6,8 @@ const PORT := 27042
 const ARENA_PATH := "res://arena/arena.tscn"
 const MENU_PATH := "res://menu/main_menu.tscn"
 const DEFAULT_MAP_DENSITY := 1
+const MATCH_STATS_PER_TEAM := 5
+const MATCH_STATS_SIZE := MATCH_STATS_PER_TEAM * 2
 const LanDiscovery := preload("res://network/lan_discovery.gd")
 
 var arena: Node
@@ -21,6 +23,7 @@ var match_self_damage := false
 var series_active := false
 var match_round := 1
 var match_score := Vector2i.ZERO
+var match_stats := PackedFloat32Array()
 var maze_seed := 0
 var host_address := ""
 var room_discoverable := false
@@ -60,6 +63,7 @@ func next_round() -> void:
 	if match_round == match_rounds:
 		match_round = 1
 		match_score = Vector2i.ZERO
+		_reset_match_stats()
 	else:
 		match_round += 1
 	maze_seed = randi()
@@ -111,7 +115,21 @@ func _configure_series(
 	series_active = true
 	match_round = 1
 	match_score = Vector2i.ZERO
+	_reset_match_stats()
 	maze_seed = randi()
+
+
+func _reset_match_stats() -> void:
+	match_stats.resize(MATCH_STATS_SIZE)
+	match_stats.fill(0.0)
+
+
+func add_match_stat(is_green: bool, stat_index: int, amount: float) -> void:
+	if not series_active or match_stats.size() != MATCH_STATS_SIZE:
+		return
+	var team_offset := 0 if is_green else MATCH_STATS_PER_TEAM
+	var index := team_offset + clampi(stat_index, 0, MATCH_STATS_PER_TEAM - 1)
+	match_stats[index] += amount
 
 
 func join(address: String) -> void:
@@ -143,6 +161,7 @@ func close_room(message := "") -> void:
 	series_active = false
 	host_address = ""
 	room_discoverable = false
+	match_stats = PackedFloat32Array()
 	_set_status(message)
 
 
@@ -162,7 +181,7 @@ func _on_peer_connected(peer_id: int) -> void:
 func _send_round() -> void:
 	_begin_round.rpc_id(
 		guest_id, epoch, match_health, match_rounds, match_random_maze,
-		match_round, match_score, maze_seed, match_map_density, match_self_damage,
+		match_round, match_score, maze_seed, match_map_density, match_self_damage, match_stats,
 	)
 
 
@@ -197,6 +216,7 @@ func _set_status(message: String) -> void:
 func _begin_round(
 	round_id: int, health: int, rounds: int, random_maze: bool,
 	current_round: int, score: Vector2i, layout_seed: int, map_density: int, self_damage: bool,
+	stats: PackedFloat32Array,
 ) -> void:
 	if not is_online() or multiplayer.is_server():
 		return
@@ -208,6 +228,9 @@ func _begin_round(
 	match_self_damage = self_damage
 	match_round = clampi(current_round, 1, match_rounds)
 	match_score = score
+	match_stats = stats.duplicate() if stats.size() == MATCH_STATS_SIZE else PackedFloat32Array()
+	if match_stats.is_empty():
+		_reset_match_stats()
 	maze_seed = layout_seed
 	series_active = true
 	_open_arena()
@@ -249,6 +272,9 @@ func _is_guest(round_id: int) -> bool:
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func show_snapshot(round_id: int, tanks: PackedFloat32Array, shots: PackedVector2Array) -> void:
+func show_snapshot(
+	round_id: int, tanks: PackedFloat32Array, shots: PackedVector2Array,
+	stats: PackedFloat32Array,
+) -> void:
 	if round_id == epoch and is_instance_valid(arena):
-		arena.apply_snapshot(tanks, shots)
+		arena.apply_snapshot(tanks, shots, stats)
