@@ -1,5 +1,8 @@
 extends Node2D
 
+const SNAPSHOT_INTERPOLATION_DELAY := 0.025
+const SNAPSHOT_HISTORY_LIMIT := 4
+
 @onready var green := $GreenTank
 @onready var red := $RedTank
 @onready var hud := $HUD
@@ -13,6 +16,7 @@ var _guest_fire := false
 var _ticks := 0
 var _remote_shots := PackedVector2Array()
 var _shot_display: Node2D
+var _snapshot_history: Array[Dictionary] = []
 
 @onready var _round_countdown: Timer = $RoundCountdown
 
@@ -51,6 +55,7 @@ func _setup_online() -> void:
 		return
 	green.set_physics_process(false)
 	red.set_physics_process(false)
+	set_process(true)
 	_shot_display = Node2D.new()
 	_shot_display.z_index = 1
 	_shot_display.draw.connect(_draw_remote_shots)
@@ -66,7 +71,10 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(_delta: float) -> void:
-	hud.set_round_countdown(ceili(_round_countdown.time_left))
+	if GameSession.is_online() and not multiplayer.is_server():
+		_update_remote_presentation()
+	elif not _round_countdown.is_stopped():
+		hud.set_round_countdown(ceili(_round_countdown.time_left))
 
 
 func _step_local() -> void:
@@ -105,8 +113,7 @@ func _step_online(delta: float) -> void:
 			if _guest_fire:
 				red.try_fire()
 				_guest_fire = false
-		if _ticks % 3 == 0:
-			_publish_snapshot()
+		_publish_snapshot()
 	elif not _round_finished:
 		GameSession.drive_guest.rpc_id(1, GameSession.epoch, drive)
 		if fire:
@@ -138,13 +145,58 @@ func _publish_snapshot() -> void:
 func apply_snapshot(tanks: PackedFloat32Array, shots: PackedVector2Array) -> void:
 	if tanks.size() != 8:
 		return
-	green.position = Vector2(tanks[0], tanks[1])
-	green.rotation = tanks[2]
 	green.take_damage(green.health - int(tanks[3]))
-	red.position = Vector2(tanks[4], tanks[5])
-	red.rotation = tanks[6]
 	red.take_damage(red.health - int(tanks[7]))
-	_remote_shots = shots
+	_snapshot_history.append({
+		"time": Time.get_ticks_usec() * 0.000001,
+		"tanks": tanks,
+		"shots": shots,
+	})
+	if _snapshot_history.size() > SNAPSHOT_HISTORY_LIMIT:
+		_snapshot_history.pop_front()
+	_update_remote_presentation()
+
+
+func _update_remote_presentation() -> void:
+	if _snapshot_history.is_empty():
+		return
+
+	var target_time := Time.get_ticks_usec() * 0.000001 - SNAPSHOT_INTERPOLATION_DELAY
+	var from: Dictionary = _snapshot_history[0]
+	var to := from
+	for index in range(1, _snapshot_history.size()):
+		var next: Dictionary = _snapshot_history[index]
+		if float(next["time"]) >= target_time:
+			from = _snapshot_history[index - 1]
+			to = next
+			break
+		to = next
+
+	var duration := float(to["time"]) - float(from["time"])
+	var blend := 1.0
+	if duration > 0.0:
+		blend = clampf((target_time - float(from["time"])) / duration, 0.0, 1.0)
+	var from_tanks: PackedFloat32Array = from["tanks"]
+	var to_tanks: PackedFloat32Array = to["tanks"]
+	green.position = Vector2(
+		lerpf(from_tanks[0], to_tanks[0], blend),
+		lerpf(from_tanks[1], to_tanks[1], blend),
+	)
+	green.rotation = lerp_angle(from_tanks[2], to_tanks[2], blend)
+	red.position = Vector2(
+		lerpf(from_tanks[4], to_tanks[4], blend),
+		lerpf(from_tanks[5], to_tanks[5], blend),
+	)
+	red.rotation = lerp_angle(from_tanks[6], to_tanks[6], blend)
+
+	var from_shots: PackedVector2Array = from["shots"]
+	var to_shots: PackedVector2Array = to["shots"]
+	_remote_shots = PackedVector2Array()
+	for index in range(to_shots.size()):
+		_remote_shots.append(
+			from_shots[index].lerp(to_shots[index], blend)
+			if index < from_shots.size() else to_shots[index]
+		)
 	_shot_display.queue_redraw()
 
 
