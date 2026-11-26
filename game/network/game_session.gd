@@ -5,6 +5,7 @@ signal status_changed(message: String)
 const PORT := 27042
 const ARENA_PATH := "res://arena/arena.tscn"
 const MENU_PATH := "res://menu/main_menu.tscn"
+const DEFAULT_MAP_DENSITY := 1
 
 var arena: Node
 var guest_id := 0
@@ -14,6 +15,8 @@ var guest_ready := false
 var match_health := 3
 var match_rounds := 3
 var match_random_maze := true
+var match_map_density := DEFAULT_MAP_DENSITY
+var match_self_damage := false
 var series_active := false
 var match_round := 1
 var match_score := Vector2i.ZERO
@@ -39,8 +42,11 @@ func is_online() -> bool:
 	return _peer != null
 
 
-func start_local(health: int, rounds: int, random_maze: bool) -> void:
-	_configure_series(health, rounds, random_maze)
+func start_local(
+	health: int, rounds: int, random_maze: bool,
+	map_density: int = DEFAULT_MAP_DENSITY, self_damage: bool = false,
+) -> void:
+	_configure_series(health, rounds, random_maze, map_density, self_damage)
 	_open_arena()
 
 
@@ -60,14 +66,17 @@ func next_round() -> void:
 	get_tree().reload_current_scene()
 
 
-func host(health: int, rounds: int, random_maze: bool) -> Error:
+func host(
+	health: int, rounds: int, random_maze: bool,
+	map_density: int = DEFAULT_MAP_DENSITY, self_damage: bool = false,
+) -> Error:
 	close_room()
 	var peer := ENetMultiplayerPeer.new()
 	var error := peer.create_server(PORT, 1)
 	if error != OK:
 		_set_status("无法创建房间，请检查 UDP 端口 %d 是否被占用。" % PORT)
 		return error
-	_configure_series(health, rounds, random_maze)
+	_configure_series(health, rounds, random_maze, map_density, self_damage)
 	_peer = peer
 	multiplayer.multiplayer_peer = peer
 	var addresses := IP.get_local_addresses()
@@ -86,10 +95,14 @@ func host(health: int, rounds: int, random_maze: bool) -> Error:
 	return OK
 
 
-func _configure_series(health: int, rounds: int, random_maze: bool) -> void:
+func _configure_series(
+	health: int, rounds: int, random_maze: bool, map_density: int, self_damage: bool,
+) -> void:
 	match_health = clampi(health, 1, 10)
 	match_rounds = clampi(rounds, 1, 15)
 	match_random_maze = random_maze
+	match_map_density = clampi(map_density, 0, 2)
+	match_self_damage = self_damage
 	series_active = true
 	match_round = 1
 	match_score = Vector2i.ZERO
@@ -140,7 +153,7 @@ func _on_peer_connected(peer_id: int) -> void:
 func _send_round() -> void:
 	_begin_round.rpc_id(
 		guest_id, epoch, match_health, match_rounds, match_random_maze,
-		match_round, match_score, maze_seed,
+		match_round, match_score, maze_seed, match_map_density, match_self_damage,
 	)
 
 
@@ -174,7 +187,7 @@ func _set_status(message: String) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _begin_round(
 	round_id: int, health: int, rounds: int, random_maze: bool,
-	current_round: int, score: Vector2i, layout_seed: int,
+	current_round: int, score: Vector2i, layout_seed: int, map_density: int, self_damage: bool,
 ) -> void:
 	if not is_online() or multiplayer.is_server():
 		return
@@ -182,6 +195,8 @@ func _begin_round(
 	match_health = clampi(health, 1, 10)
 	match_rounds = clampi(rounds, 1, 15)
 	match_random_maze = random_maze
+	match_map_density = clampi(map_density, 0, 2)
+	match_self_damage = self_damage
 	match_round = clampi(current_round, 1, match_rounds)
 	match_score = score
 	maze_seed = layout_seed

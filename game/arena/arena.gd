@@ -22,11 +22,13 @@ func _enter_tree() -> void:
 		return
 	$GreenTank.max_health = GameSession.match_health
 	$RedTank.max_health = GameSession.match_health
+	$GreenTank.self_damage_enabled = GameSession.match_self_damage
+	$RedTank.self_damage_enabled = GameSession.match_self_damage
 	if GameSession.match_random_maze:
 		var maze := $Maze
 		maze.randomize_layout(
 			$GreenTank.position - maze.position, $RedTank.position - maze.position,
-			GameSession.maze_seed,
+			GameSession.maze_seed, GameSession.match_map_density,
 		)
 
 

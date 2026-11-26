@@ -8,11 +8,17 @@ const DAMAGE := 1
 
 var _remaining_life := LIFETIME
 var _bounces_left := MAX_BOUNCES
+var _shooter: PhysicsBody2D
 
 
-func launch(shooter: PhysicsBody2D, muzzle_position: Vector2, direction: Vector2) -> void:
+func launch(
+	shooter: PhysicsBody2D, muzzle_position: Vector2, direction: Vector2,
+	self_damage: bool = false,
+) -> void:
 	global_position = shooter.global_position
 	add_collision_exception_with(shooter)
+	if self_damage:
+		_shooter = shooter
 	velocity = direction.normalized() * SPEED
 
 	# Sweep from the hull to the muzzle so a barrel touching a wall cannot shoot through it.
@@ -41,6 +47,9 @@ func _physics_process(delta: float) -> void:
 			return
 
 		_bounces_left -= 1
+		if is_instance_valid(_shooter):
+			remove_collision_exception_with(_shooter)
+			_shooter = null
 		var normal := impact.get_normal()
 		velocity = velocity.bounce(normal)
 		remaining = impact.get_remainder().bounce(normal)

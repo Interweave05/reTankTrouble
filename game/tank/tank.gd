@@ -21,6 +21,7 @@ const BURST_OFFSETS := [
 @export var max_turn_speed := 3.0
 @export_range(1, 99) var max_health := 3
 
+var self_damage_enabled := false
 var _throttle := 0.0
 var _steering := 0.0
 var _fire_cooldown := 0.0
@@ -60,7 +61,7 @@ func try_fire() -> void:
 	_fire_cooldown = FIRE_COOLDOWN
 	var bullet := BULLET_SCENE.instantiate()
 	get_parent().add_child(bullet)
-	bullet.launch(self, _muzzle.global_position, global_transform.x)
+	bullet.launch(self, _muzzle.global_position, global_transform.x, self_damage_enabled)
 
 
 func _physics_process(delta: float) -> void:

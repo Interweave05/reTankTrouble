@@ -5,6 +5,7 @@ const FLOOR_COLOR := Color("#e7e7e2")
 const WALL_COLOR := Color("#393a36")
 const GRID_SIZE := Vector2i(9, 6)
 const DIRECTIONS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
+const WALL_COUNT_RANGES := [Vector2i(10, 16), Vector2i(20, 26), Vector2i(32, 38)]
 
 @export var size := Vector2(900, 600):
 	set(value):
@@ -21,7 +22,9 @@ const DIRECTIONS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 		queue_redraw()
 
 
-func randomize_layout(green_spawn: Vector2, red_spawn: Vector2, layout_seed: int) -> void:
+func randomize_layout(
+	green_spawn: Vector2, red_spawn: Vector2, layout_seed: int, density: int = 1,
+) -> void:
 	# Grid cells are the clear spaces. Wall keys occupy the edges between them.
 	var cell_size := size / Vector2(GRID_SIZE)
 	var green_exit := Vector2i(green_spawn / cell_size) * 2 + Vector2i.ONE + Vector2i.RIGHT
@@ -45,7 +48,8 @@ func randomize_layout(green_spawn: Vector2, red_spawn: Vector2, layout_seed: int
 		candidates[other] = edge
 
 	var edges := {}
-	var target := rng.randi_range(20, 26)
+	var wall_count: Vector2i = WALL_COUNT_RANGES[clampi(density, 0, WALL_COUNT_RANGES.size() - 1)]
+	var target := rng.randi_range(wall_count.x, wall_count.y)
 	var points := PackedVector2Array()
 	for edge in candidates:
 		edges[edge] = true

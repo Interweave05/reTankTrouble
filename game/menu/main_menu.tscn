@@ -125,7 +125,7 @@ visible = false
 offset_left = 300.0
 offset_top = 200.0
 offset_right = 660.0
-offset_bottom = 600.0
+offset_bottom = 630.0
 theme_override_constants/separation = 14
 
 [node name="SetupTitle" type="Label" parent="LocalSetup"]
@@ -182,6 +182,37 @@ popup/item_0/text = "经典地图"
 popup/item_0/id = 0
 popup/item_1/text = "每局随机迷宫"
 popup/item_1/id = 1
+
+[node name="DensityLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "地图密度"
+
+[node name="MatchDensity" type="OptionButton" parent="LocalSetup/Rules"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "仅用于随机迷宫。密度越高，内部墙段越多。"
+selected = 1
+item_count = 3
+popup/item_0/text = "稀疏"
+popup/item_0/id = 0
+popup/item_1/text = "标准"
+popup/item_1/id = 1
+popup/item_2/text = "密集"
+popup/item_2/id = 2
+
+[node name="SelfDamageLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "弹丸友伤"
+
+[node name="MatchSelfDamage" type="CheckButton" parent="LocalSetup/Rules"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "允许反弹自伤"
+tooltip_text = "开启后，反弹过的弹丸可以打伤发射它的坦克。"
 
 [node name="StartLocal" type="Button" parent="LocalSetup"]
 unique_name_in_owner = true

@@ -17,6 +17,8 @@ const WALLS := [
 @onready var match_health: SpinBox = %MatchHealth
 @onready var match_rounds: SpinBox = %MatchRounds
 @onready var match_map: OptionButton = %MatchMap
+@onready var match_density: OptionButton = %MatchDensity
+@onready var match_self_damage: CheckButton = %MatchSelfDamage
 @onready var lan: VBoxContainer = %Lan
 @onready var settings: VBoxContainer = %Settings
 @onready var address: LineEdit = %Address
@@ -33,6 +35,10 @@ func _ready() -> void:
 	match_health.value = GameSession.match_health
 	match_rounds.value = GameSession.match_rounds
 	match_map.select(1 if GameSession.match_random_maze else 0)
+	match_density.select(GameSession.match_map_density)
+	match_self_damage.button_pressed = GameSession.match_self_damage
+	_update_density_option(match_map.selected)
+	match_map.item_selected.connect(_update_density_option)
 	%Local.pressed.connect(func(): _show_setup(false))
 	%StartLocal.pressed.connect(_start_match)
 	%LocalBack.pressed.connect(_return_home)
@@ -103,11 +109,17 @@ func _start_match() -> void:
 	var health := int(match_health.value)
 	var rounds := int(match_rounds.value)
 	var random_maze := match_map.selected == 1
+	var density := match_density.selected
+	var self_damage := match_self_damage.button_pressed
 	if _hosting:
-		if GameSession.host(health, rounds, random_maze) != OK:
+		if GameSession.host(health, rounds, random_maze, density, self_damage) != OK:
 			_show_panel(lan, %Host)
 	else:
-		GameSession.start_local(health, rounds, random_maze)
+		GameSession.start_local(health, rounds, random_maze, density, self_damage)
+
+
+func _update_density_option(map_index: int) -> void:
+	match_density.disabled = map_index == 0
 
 
 func _join_room() -> void:
