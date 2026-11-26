@@ -1,0 +1,34 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://arena/arena.gd" id="1_arena"]
+[ext_resource type="Script" path="res://arena/maze.gd" id="2_maze"]
+[ext_resource type="PackedScene" path="res://tank/tank.tscn" id="3_tank"]
+
+[node name="Arena" type="Node2D"]
+script = ExtResource("1_arena")
+
+[node name="Maze" type="Node2D" parent="."]
+position = Vector2(30, 24)
+script = ExtResource("2_maze")
+wall_points = PackedVector2Array(100, 0, 100, 200, 0, 400, 100, 400, 100, 400, 100, 500, 100, 300, 300, 300, 200, 100, 500, 100, 300, 100, 300, 200, 300, 400, 300, 600, 300, 400, 500, 400, 400, 200, 400, 300, 400, 300, 600, 300, 600, 200, 600, 300, 600, 500, 600, 600, 600, 100, 800, 100, 700, 100, 700, 300, 700, 400, 900, 400, 800, 200, 900, 200, 800, 500, 800, 600)
+
+[node name="GreenTank" parent="." instance=ExtResource("3_tank")]
+position = Vector2(80, 274)
+
+[node name="RedTank" parent="." instance=ExtResource("3_tank")]
+position = Vector2(880, 474)
+rotation = 3.1415927
+hull_color = Color(0.67, 0.24, 0.2, 1)
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Controls" type="Label" parent="HUD"]
+offset_left = 30.0
+offset_top = 644.0
+offset_right = 930.0
+offset_bottom = 675.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.23, 0.24, 0.21, 1)
+theme_override_font_sizes/font_size = 17
+text = "GREEN  W A S D     /     RED  Arrow keys"
+horizontal_alignment = 1

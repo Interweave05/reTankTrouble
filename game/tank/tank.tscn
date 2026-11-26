@@ -1,0 +1,13 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://tank/tank.gd" id="1_tank"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_tank"]
+radius = 21.0
+
+[node name="Tank" type="CharacterBody2D"]
+motion_mode = 1
+script = ExtResource("1_tank")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_tank")
