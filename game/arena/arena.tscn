@@ -41,5 +41,5 @@ offset_bottom = 687.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.23, 0.24, 0.21, 1)
 theme_override_font_sizes/font_size = 17
-text = "GREEN  W A S D + SPACE     /     RED  Arrow keys + ENTER"
+text = "GREEN  WASD + SPACE     /     RED  Arrows + ENTER     /     ESC Menu"
 horizontal_alignment = 1

@@ -1,0 +1,213 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://menu/main_menu.gd" id="1_menu"]
+
+[sub_resource type="StyleBoxFlat" id="ButtonNormal"]
+bg_color = Color(0.98, 0.98, 0.96, 1)
+border_width_bottom = 2
+border_color = Color(0.7, 0.73, 0.68, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="ButtonHover"]
+bg_color = Color(0.87, 0.91, 0.85, 1)
+border_width_bottom = 2
+border_color = Color(0.36, 0.51, 0.35, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="ButtonFocus"]
+draw_center = false
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.28, 0.46, 0.26, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="AddressBox"]
+content_margin_left = 12.0
+content_margin_right = 12.0
+bg_color = Color(0.98, 0.98, 0.96, 1)
+border_width_bottom = 2
+border_color = Color(0.7, 0.73, 0.68, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="Theme" id="MenuTheme"]
+default_font_size = 19
+Button/colors/font_color = Color(0.16, 0.19, 0.15, 1)
+Button/colors/font_hover_color = Color(0.16, 0.19, 0.15, 1)
+Button/colors/font_focus_color = Color(0.16, 0.19, 0.15, 1)
+Button/colors/font_pressed_color = Color(0.13, 0.29, 0.13, 1)
+Button/styles/normal = SubResource("ButtonNormal")
+Button/styles/hover = SubResource("ButtonHover")
+Button/styles/pressed = SubResource("ButtonHover")
+Button/styles/focus = SubResource("ButtonFocus")
+CheckButton/colors/font_color = Color(0.16, 0.19, 0.15, 1)
+CheckButton/colors/font_hover_color = Color(0.16, 0.19, 0.15, 1)
+CheckButton/colors/font_focus_color = Color(0.16, 0.19, 0.15, 1)
+CheckButton/colors/font_pressed_color = Color(0.16, 0.19, 0.15, 1)
+CheckButton/styles/normal = SubResource("ButtonNormal")
+CheckButton/styles/hover = SubResource("ButtonHover")
+CheckButton/styles/pressed = SubResource("ButtonNormal")
+CheckButton/styles/focus = SubResource("ButtonFocus")
+Label/colors/font_color = Color(0.18, 0.21, 0.17, 1)
+LineEdit/colors/font_color = Color(0.16, 0.19, 0.15, 1)
+LineEdit/colors/font_placeholder_color = Color(0.38, 0.41, 0.38, 1)
+LineEdit/colors/caret_color = Color(0.16, 0.19, 0.15, 1)
+LineEdit/styles/normal = SubResource("AddressBox")
+LineEdit/styles/focus = SubResource("ButtonFocus")
+
+[node name="MainMenu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("MenuTheme")
+script = ExtResource("1_menu")
+
+[node name="Title" type="Label" parent="."]
+offset_left = 242.0
+offset_top = 98.0
+offset_right = 718.0
+offset_bottom = 178.0
+theme_override_font_sizes/font_size = 54
+text = "reTankTrouble"
+horizontal_alignment = 1
+
+[node name="Home" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+offset_left = 300.0
+offset_top = 221.0
+offset_right = 660.0
+offset_bottom = 630.0
+theme_override_constants/separation = 12
+
+[node name="Local" type="Button" parent="Home"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+text = "本地游戏"
+
+[node name="Online" type="Button" parent="Home"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+text = "局域网联机"
+
+[node name="Options" type="Button" parent="Home"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+text = "设置"
+
+[node name="Quit" type="Button" parent="Home"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+text = "退出游戏"
+
+[node name="Lan" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+offset_left = 300.0
+offset_top = 221.0
+offset_right = 660.0
+offset_bottom = 630.0
+theme_override_constants/separation = 12
+
+[node name="LanTitle" type="Label" parent="Lan"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 25
+text = "局域网联机"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Host" type="Button" parent="Lan"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+text = "创建房间"
+
+[node name="Address" type="LineEdit" parent="Lan"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 46)
+placeholder_text = "主机 IP，例如 192.168.1.12"
+max_length = 45
+
+[node name="Join" type="Button" parent="Lan"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+text = "加入房间"
+
+[node name="Status" type="Label" parent="Lan"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "在同一局域网内创建房间或输入主机 IP。"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="LanBack" type="Button" parent="Lan"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+text = "返回"
+
+[node name="Settings" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+offset_left = 300.0
+offset_top = 221.0
+offset_right = 660.0
+offset_bottom = 630.0
+theme_override_constants/separation = 12
+
+[node name="SettingsTitle" type="Label" parent="Settings"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 25
+text = "设置"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Fullscreen" type="CheckButton" parent="Settings"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+text = "全屏"
+
+[node name="Vsync" type="CheckButton" parent="Settings"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+text = "垂直同步"
+
+[node name="SettingsStatus" type="Label" parent="Settings"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="SettingsBack" type="Button" parent="Settings"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+text = "返回"

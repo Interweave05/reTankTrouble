@@ -11,8 +11,12 @@ config_version=5
 [application]
 
 config/name="reTankTrouble"
-run/main_scene="res://arena/arena.tscn"
+run/main_scene="res://menu/main_menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[autoload]
+
+GameSession="*res://network/game_session.gd"
 
 [display]
 
