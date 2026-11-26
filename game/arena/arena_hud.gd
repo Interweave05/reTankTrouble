@@ -7,9 +7,16 @@ signal next_round_requested
 
 
 func _ready() -> void:
+	get_viewport().size_changed.connect(_center_hud)
+	_center_hud()
 	$Help.pressed.connect(toggle_guide)
 	$Guide/Close.pressed.connect(toggle_guide)
 	_advance.pressed.connect(func(): next_round_requested.emit())
+
+
+func _center_hud() -> void:
+	var viewport_size := get_viewport().get_visible_rect().size
+	offset = (viewport_size - Vector2(get_window().content_scale_size)) * 0.5
 
 
 func set_context(online: bool, host: bool, address: String) -> void:

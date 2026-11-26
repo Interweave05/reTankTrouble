@@ -101,9 +101,15 @@ TooltipPanel/styles/panel = SubResource("TooltipBox")
 
 [node name="MainMenu" type="Control"]
 layout_mode = 3
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -480.0
+offset_top = -377.5
+offset_right = 480.0
+offset_bottom = 377.5
 grow_horizontal = 2
 grow_vertical = 2
 theme = SubResource("MenuTheme")
@@ -115,7 +121,7 @@ offset_top = 98.0
 offset_right = 718.0
 offset_bottom = 178.0
 theme_override_font_sizes/font_size = 54
-text = "reTankTrouble"
+text = "坦克动动荡"
 horizontal_alignment = 1
 
 [node name="Home" type="VBoxContainer" parent="."]
@@ -390,6 +396,21 @@ layout_mode = 2
 custom_minimum_size = Vector2(0, 52)
 text = "全屏"
 
+[node name="ResolutionRow" type="HBoxContainer" parent="Settings"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="Label" type="Label" parent="Settings/ResolutionRow"]
+layout_mode = 2
+text = "窗口分辨率"
+
+[node name="Resolution" type="OptionButton" parent="Settings/ResolutionRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "全屏时使用当前显示器的分辨率。"
+
 [node name="Vsync" type="CheckButton" parent="Settings"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -409,3 +430,62 @@ unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(0, 52)
 text = "返回"
+
+[node name="ResolutionConfirm" type="ColorRect" parent="."]
+unique_name_in_owner = true
+visible = false
+offset_right = 960.0
+offset_bottom = 755.0
+color = Color(0.14, 0.17, 0.14, 0.24)
+
+[node name="Card" type="Panel" parent="ResolutionConfirm"]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -190.0
+offset_top = -89.0
+offset_right = 190.0
+offset_bottom = 89.0
+theme_override_styles/panel = SubResource("ButtonNormal")
+
+[node name="Title" type="Label" parent="ResolutionConfirm/Card"]
+offset_left = 12.0
+offset_top = 14.0
+offset_right = 368.0
+offset_bottom = 48.0
+theme_override_font_sizes/font_size = 24
+text = "保留新分辨率？"
+horizontal_alignment = 1
+
+[node name="ResolutionCountdown" type="Label" parent="ResolutionConfirm/Card"]
+unique_name_in_owner = true
+offset_left = 12.0
+offset_top = 56.0
+offset_right = 368.0
+offset_bottom = 108.0
+horizontal_alignment = 1
+
+[node name="RestoreResolution" type="Button" parent="ResolutionConfirm/Card"]
+unique_name_in_owner = true
+offset_left = 22.0
+offset_top = 120.0
+offset_right = 184.0
+offset_bottom = 158.0
+focus_neighbor_left = NodePath("../KeepResolution")
+focus_neighbor_right = NodePath("../KeepResolution")
+focus_next = NodePath("../KeepResolution")
+focus_previous = NodePath("../KeepResolution")
+text = "还原"
+
+[node name="KeepResolution" type="Button" parent="ResolutionConfirm/Card"]
+unique_name_in_owner = true
+offset_left = 196.0
+offset_top = 120.0
+offset_right = 358.0
+offset_bottom = 158.0
+focus_neighbor_left = NodePath("../RestoreResolution")
+focus_neighbor_right = NodePath("../RestoreResolution")
+focus_next = NodePath("../RestoreResolution")
+focus_previous = NodePath("../RestoreResolution")
+text = "确定"

@@ -22,6 +22,9 @@ position = Vector2(880, 474)
 rotation = 3.1415927
 hull_color = Color(0.67, 0.24, 0.2, 1)
 
+[node name="Camera2D" type="Camera2D" parent="."]
+position = Vector2(480, 345.5)
+
 [node name="HUD" parent="." instance=ExtResource("4_hud")]
 
 [node name="RoundCountdown" type="Timer" parent="."]

@@ -1,6 +1,12 @@
 extends Control
 
 const SETTINGS_PATH := "user://settings.cfg"
+const RESOLUTION_CONFIRM_SECONDS := 10
+const DEFAULT_RESOLUTION := Vector2i(960, 755)
+const WINDOW_RESOLUTIONS := [
+	Vector2i(800, 600), DEFAULT_RESOLUTION, Vector2i(1024, 768),
+	Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1600, 900), Vector2i(1920, 1080),
+]
 const LanDiscovery := preload("res://network/lan_discovery.gd")
 const WALLS := [
 	Vector4(42, 40, 240, 40), Vector4(42, 40, 42, 205),
@@ -27,14 +33,24 @@ const WALLS := [
 @onready var address: LineEdit = %Address
 @onready var status_label: Label = %Status
 @onready var fullscreen: CheckButton = %Fullscreen
+@onready var resolution: OptionButton = %Resolution
+@onready var resolution_dialog: ColorRect = %ResolutionConfirm
 @onready var vsync: CheckButton = %Vsync
 @onready var settings_status: Label = %SettingsStatus
 
 var _hosting := false
 var _room_search := LanDiscovery.new()
+var _confirmed_resolution_index := 0
+var _previous_window_size := Vector2i.ZERO
+var _resolution_deadline := 0
+var _embedded_window := false
 
 
 func _ready() -> void:
+	get_window().title = $Title.text
+	_embedded_window = _is_embedded_window()
+	get_viewport().size_changed.connect(_fit_resolution_overlay)
+	_fit_resolution_overlay()
 	GameSession.status_changed.connect(_update_status)
 	add_child(_room_search)
 	_room_search.rooms_changed.connect(_show_rooms)
@@ -62,8 +78,12 @@ func _ready() -> void:
 	%LanBack.pressed.connect(_return_home)
 	%SettingsBack.pressed.connect(_return_home)
 	_load_settings()
-	fullscreen.toggled.connect(_save_settings)
-	vsync.toggled.connect(_save_settings)
+	fullscreen.toggled.connect(_save_settings.unbind(1))
+	resolution.item_selected.connect(_preview_resolution)
+	%KeepResolution.pressed.connect(_confirm_resolution)
+	%RestoreResolution.pressed.connect(_revert_resolution)
+	vsync.toggled.connect(_save_settings.unbind(1))
+	set_process(false)
 	%Online.disabled = OS.has_feature("web")
 	%Quit.disabled = OS.has_feature("web")
 
@@ -84,8 +104,14 @@ func _draw() -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if resolution_dialog.visible and event.is_action_pressed("ui_cancel"):
+		_revert_resolution()
+		return
 	if event.is_action_pressed("ui_cancel") and not home.visible:
-		_return_home()
+		if resolution_dialog.visible:
+			_revert_resolution()
+		else:
+			_return_home()
 
 
 func _show_panel(panel: Control, focus: Control) -> void:
@@ -190,24 +216,123 @@ func _load_settings() -> void:
 	config.load(SETTINGS_PATH)
 	fullscreen.button_pressed = config.get_value("display", "fullscreen", false)
 	vsync.button_pressed = config.get_value("display", "vsync", true)
+	var saved_size: Variant = config.get_value("display", "resolution", DEFAULT_RESOLUTION)
+	_load_resolution_options(saved_size if saved_size is Vector2i else DEFAULT_RESOLUTION)
+	_confirmed_resolution_index = resolution.selected
 	_apply_settings()
 
 
-func _save_settings(_pressed: bool) -> void:
+func _load_resolution_options(preferred: Vector2i) -> void:
+	var limit: Vector2i = WINDOW_RESOLUTIONS.back()
+	if DisplayServer.get_name() != "headless" and not OS.has_feature("web"):
+		var window := get_window()
+		var frame := window.get_size_with_decorations() - window.size
+		limit = DisplayServer.screen_get_usable_rect(window.current_screen).size - frame
+
+	var sizes: Array[Vector2i] = []
+	for size: Vector2i in WINDOW_RESOLUTIONS:
+		if size.x <= limit.x and size.y <= limit.y:
+			sizes.append(size)
+	if sizes.is_empty():
+		var scale_factor := minf(float(limit.x) / DEFAULT_RESOLUTION.x, float(limit.y) / DEFAULT_RESOLUTION.y)
+		sizes.append(Vector2i(Vector2(DEFAULT_RESOLUTION) * scale_factor))
+
+	for size in sizes:
+		resolution.add_item("%d × %d" % [size.x, size.y])
+		resolution.set_item_metadata(resolution.item_count - 1, size)
+
+	var selected := sizes.find(preferred)
+	if selected == -1:
+		selected = sizes.find(DEFAULT_RESOLUTION)
+	resolution.select(maxi(selected, 0))
+
+
+func _save_settings() -> void:
 	_apply_settings()
 	var config := ConfigFile.new()
 	config.load(SETTINGS_PATH)
 	config.set_value("display", "fullscreen", fullscreen.button_pressed)
+	config.set_value("display", "resolution", resolution.get_item_metadata(_confirmed_resolution_index))
 	config.set_value("display", "vsync", vsync.button_pressed)
 	var error := config.save(SETTINGS_PATH)
 	settings_status.text = "设置已保存。" if error == OK else "当前设置已应用，但无法保存。"
 
 
+func _preview_resolution(index: int) -> void:
+	if resolution.disabled or index == _confirmed_resolution_index:
+		return
+	_previous_window_size = get_window().size
+	_apply_settings()
+	_resolution_deadline = Time.get_ticks_msec() + RESOLUTION_CONFIRM_SECONDS * 1000
+	_process(0.0)
+	settings.process_mode = Node.PROCESS_MODE_DISABLED
+	resolution_dialog.show()
+	%RestoreResolution.grab_focus()
+	set_process(true)
+
+
+func _process(_delta: float) -> void:
+	var remaining_ms := _resolution_deadline - Time.get_ticks_msec()
+	if remaining_ms <= 0:
+		_revert_resolution()
+		return
+	var seconds := ceili(remaining_ms / 1000.0)
+	var size: Vector2i = resolution.get_selected_metadata()
+	%ResolutionCountdown.text = "%d × %d\n%d 秒后恢复原分辨率。" % [size.x, size.y, seconds]
+
+
+func _confirm_resolution() -> void:
+	if Time.get_ticks_msec() >= _resolution_deadline:
+		_revert_resolution()
+		return
+	_confirmed_resolution_index = resolution.selected
+	_close_resolution_dialog()
+	_save_settings()
+
+
+func _revert_resolution() -> void:
+	resolution.select(_confirmed_resolution_index)
+	get_window().size = _previous_window_size
+	_close_resolution_dialog()
+	settings_status.text = "已恢复原分辨率。"
+
+
+func _close_resolution_dialog() -> void:
+	set_process(false)
+	resolution_dialog.hide()
+	settings.process_mode = Node.PROCESS_MODE_INHERIT
+	resolution.grab_focus()
+
+
+func _fit_resolution_overlay() -> void:
+	var viewport_size := get_viewport_rect().size
+	resolution_dialog.position = (size - viewport_size) * 0.5
+	resolution_dialog.size = viewport_size
+
+
+func _is_embedded_window() -> bool:
+	var window := get_window()
+	if window.is_embedded() or DisplayServer.get_name() == "embedded":
+		return true
+	# On Windows the editor parents the game's native window and removes its frame and maximize control.
+	return OS.has_feature("windows") and window.mode == Window.MODE_WINDOWED \
+		and window.borderless and not window.is_maximize_allowed()
+
+
 func _apply_settings() -> void:
+	fullscreen.disabled = _embedded_window
+	resolution.disabled = _embedded_window or fullscreen.button_pressed or OS.has_feature("web")
+	if _embedded_window:
+		resolution.tooltip_text = "嵌入窗口的大小由编辑器调整。"
 	if DisplayServer.get_name() == "headless":
 		return
 	var mode := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen.button_pressed else DisplayServer.WINDOW_MODE_WINDOWED
-	if DisplayServer.window_get_mode() != mode:
+	if not _embedded_window and DisplayServer.window_get_mode() != mode:
 		DisplayServer.window_set_mode(mode)
+	if not resolution.disabled:
+		var window := get_window()
+		var size: Vector2i = resolution.get_selected_metadata()
+		if window.size != size:
+			window.size = size
 	var sync_mode := DisplayServer.VSYNC_ENABLED if vsync.button_pressed else DisplayServer.VSYNC_DISABLED
 	DisplayServer.window_set_vsync_mode(sync_mode)
