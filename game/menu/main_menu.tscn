@@ -95,6 +95,16 @@ LineEdit/colors/font_placeholder_color = Color(0.38, 0.41, 0.38, 1)
 LineEdit/colors/caret_color = Color(0.16, 0.19, 0.15, 1)
 LineEdit/styles/normal = SubResource("AddressBox")
 LineEdit/styles/focus = SubResource("ButtonFocus")
+OptionButton/colors/font_color = Color(0.16, 0.19, 0.15, 1)
+OptionButton/colors/font_hover_color = Color(0.16, 0.19, 0.15, 1)
+OptionButton/colors/font_focus_color = Color(0.16, 0.19, 0.15, 1)
+OptionButton/colors/font_pressed_color = Color(0.13, 0.29, 0.13, 1)
+OptionButton/colors/font_disabled_color = Color(0.38, 0.41, 0.38, 1)
+OptionButton/styles/normal = SubResource("AddressBox")
+OptionButton/styles/hover = SubResource("ButtonHover")
+OptionButton/styles/pressed = SubResource("ButtonHover")
+OptionButton/styles/disabled = SubResource("AddressBox")
+OptionButton/styles/focus = SubResource("ButtonFocus")
 TooltipLabel/colors/font_color = Color(0.98, 0.98, 0.95, 1)
 TooltipLabel/font_sizes/font_size = 16
 TooltipPanel/styles/panel = SubResource("TooltipBox")
@@ -142,7 +152,7 @@ text = "本地游戏"
 unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(0, 52)
-text = "局域网联机"
+text = "远程联机"
 
 [node name="Options" type="Button" parent="Home"]
 unique_name_in_owner = true
@@ -248,6 +258,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 size_flags_horizontal = 3
+button_pressed = true
 theme_override_icons/checked = ExtResource("2_switch_on")
 theme_override_icons/unchecked = ExtResource("3_switch_off")
 text = "允许反弹自伤"
@@ -268,22 +279,30 @@ text = "返回"
 [node name="RoleSetup" type="VBoxContainer" parent="."]
 unique_name_in_owner = true
 visible = false
-offset_left = 220.0
+offset_left = 58.0
 offset_top = 200.0
-offset_right = 740.0
+offset_right = 902.0
 offset_bottom = 630.0
 theme_override_constants/separation = 12
 
-[node name="Title" type="Label" parent="RoleSetup"]
+[node name="RoleSetupTitle" type="Label" parent="RoleSetup"]
+unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 25
 text = "选择角色"
 horizontal_alignment = 1
 
-[node name="RoleRows" type="VBoxContainer" parent="RoleSetup"]
+[node name="RoleRows" type="HBoxContainer" parent="RoleSetup"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 8
+
+[node name="LobbyTeamSizes" type="Label" parent="RoleSetup"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 1
 
 [node name="RoleStatus" type="Label" parent="RoleSetup"]
 unique_name_in_owner = true
@@ -298,6 +317,13 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 text = "开始对战"
+
+[node name="LobbySettings" type="Button" parent="RoleSetup"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+text = "对局设置"
 
 [node name="RoleBack" type="Button" parent="RoleSetup"]
 unique_name_in_owner = true
@@ -318,7 +344,7 @@ theme_override_constants/separation = 12
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 25
-text = "局域网联机"
+text = "远程联机"
 horizontal_alignment = 1
 autowrap_mode = 3
 
@@ -333,6 +359,12 @@ unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(0, 52)
 text = "加入房间"
+
+[node name="EditNickname" type="Button" parent="Lan"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+text = "设置昵称"
 
 [node name="Status" type="Label" parent="Lan"]
 unique_name_in_owner = true
@@ -391,14 +423,14 @@ unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(0, 44)
 size_flags_horizontal = 3
-placeholder_text = "主机 IP，例如 192.168.1.12"
-max_length = 45
+placeholder_text = "IPv4 / IPv6 / 域名，可选端口如 [IPv6]:27042"
+max_length = 128
 
 [node name="JoinManual" type="Button" parent="JoinSetup/Manual"]
 unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(128, 44)
-text = "按 IP 加入"
+text = "按地址加入"
 
 [node name="JoinStatus" type="Label" parent="JoinSetup"]
 unique_name_in_owner = true
@@ -429,6 +461,28 @@ theme_override_font_sizes/font_size = 25
 text = "设置"
 horizontal_alignment = 1
 autowrap_mode = 3
+
+[node name="NicknameRow" type="HBoxContainer" parent="Settings"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="Label" type="Label" parent="Settings/NicknameRow"]
+layout_mode = 2
+text = "游戏昵称"
+
+[node name="Nickname" type="LineEdit" parent="Settings/NicknameRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "输入昵称（最多12个字符）"
+max_length = 12
+
+[node name="SaveNickname" type="Button" parent="Settings/NicknameRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(66, 46)
+text = "保存"
 
 [node name="Fullscreen" type="CheckButton" parent="Settings"]
 unique_name_in_owner = true
@@ -529,3 +583,14 @@ focus_neighbor_right = NodePath("../RestoreResolution")
 focus_next = NodePath("../RestoreResolution")
 focus_previous = NodePath("../RestoreResolution")
 text = "确定"
+
+[node name="ExitConfirm" type="ConfirmationDialog" parent="."]
+unique_name_in_owner = true
+title = "离开房间"
+size = Vector2i(400, 144)
+dialog_autowrap = true
+visible = false
+transient = true
+exclusive = true
+ok_button_text = "离开"
+cancel_button_text = "取消"

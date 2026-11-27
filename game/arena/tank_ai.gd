@@ -155,6 +155,8 @@ func _plan_route(opponents: Array) -> void:
 	for opponent in opponents:
 		if opponent == _tank or opponent.get("health") == 0:
 			continue
+		if int(opponent.get("alliance")) == int(_tank.get("alliance")):
+			continue
 		var distance := _tank.global_position.distance_squared_to(opponent.global_position)
 		if distance < nearest:
 			nearest = distance

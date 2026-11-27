@@ -22,6 +22,7 @@ const BURST_OFFSETS := [
 @export_range(1, 99) var max_health := 3
 
 var self_damage_enabled := false
+var alliance := 0
 var _throttle := 0.0
 var _steering := 0.0
 var _fire_cooldown := 0.0

@@ -2,12 +2,14 @@ extends RefCounted
 
 enum ControlMode { EMPTY, AI, WASD, ARROWS, MOUSE, IJKL }
 
-# Green and red occupy the first two slots used by LAN matches.
 const TEAM_NAMES := ["绿方", "红方", "黄方", "蓝方"]
+const ALLIANCE_NAMES := ["A队", "B队", "C队", "D队"]
+const ALLIANCE_COLORS := [Color("#3b6e3b"), Color("#9c3629"), Color("#805500"), Color("#205e8d")]
 const DISPLAY_ORDER := [1, 2, 3, 0]
 const HULL_COLORS := [Color("#438348"), Color("#ab3d33"), Color("#d6a52d"), Color("#3984bd")]
 const TEXT_COLORS := [Color("#3b6e3b"), Color("#9c3629"), Color("#805500"), Color("#205e8d")]
 const DEFAULT_CONTROLS := [ControlMode.WASD, ControlMode.AI, ControlMode.EMPTY, ControlMode.EMPTY]
+const DEFAULT_REMOTE_CONTROLS := [ControlMode.WASD, ControlMode.WASD, ControlMode.WASD, ControlMode.WASD]
 const PREFERRED_CONTROLS := [ControlMode.WASD, ControlMode.ARROWS, ControlMode.MOUSE, ControlMode.IJKL]
 const PLAYER_MODES := [ControlMode.WASD, ControlMode.ARROWS, ControlMode.MOUSE, ControlMode.IJKL]
 const CONTROL_NAMES := ["空位", "AI", "WASD + 空格", "方向键 + 回车", "鼠标", "IJKL + O"]
@@ -24,7 +26,47 @@ const KEY_BINDINGS := {
 }
 
 
-static func selection_error(controls: PackedInt32Array) -> String:
+static func default_teams() -> PackedInt32Array:
+	return PackedInt32Array([0, 1, 2, 3])
+
+
+static func player_count(controls: PackedInt32Array) -> int:
+	var count := 0
+	for mode in controls:
+		if mode >= ControlMode.WASD and mode <= ControlMode.IJKL:
+			count += 1
+	return count
+
+
+static func team_selection_error(
+	controls: PackedInt32Array, teams: PackedInt32Array, remote := false,
+) -> String:
+	var message := selection_error(controls, remote)
+	if not message.is_empty():
+		return message
+	if remote and player_count(controls) == 0:
+		return "远程房间至少需要一个玩家席位。"
+	if teams.size() != TEAM_NAMES.size():
+		return "请选择四个角色所属的队伍。"
+	for team in teams:
+		if team < 0 or team >= ALLIANCE_NAMES.size():
+			return "请选择有效的队伍。"
+	var occupied_teams := 0
+	for size in team_sizes(controls, teams):
+		if size > 0:
+			occupied_teams += 1
+	return "至少需要两个有参赛角色的队伍。" if occupied_teams < 2 else ""
+
+
+static func team_sizes(controls: PackedInt32Array, teams: PackedInt32Array) -> PackedInt32Array:
+	var sizes := PackedInt32Array([0, 0, 0, 0])
+	for slot in range(controls.size()):
+		if controls[slot] != ControlMode.EMPTY:
+			sizes[teams[slot]] += 1
+	return sizes
+
+
+static func selection_error(controls: PackedInt32Array, remote := false) -> String:
 	if controls.size() != TEAM_NAMES.size():
 		return "请选择四个席位的类型。"
 	var players := 0
@@ -35,7 +77,7 @@ static func selection_error(controls: PackedInt32Array) -> String:
 		if mode < ControlMode.AI or mode >= CONTROL_NAMES.size():
 			return "请选择有效的操作方式。"
 		players += 1
-		if mode == ControlMode.AI:
+		if remote or mode == ControlMode.AI:
 			continue
 		if used_controls.has(mode):
 			return "玩家的操作方式重复，请为每位玩家选择不同操作。"

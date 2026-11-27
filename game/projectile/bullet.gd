@@ -62,6 +62,9 @@ func _physics_process(delta: float) -> void:
 func _finish_impact(collider: Object) -> void:
 	queue_free()
 	if is_instance_valid(collider) and collider.has_method("take_damage"):
+		if is_instance_valid(_shooter) and get_parent().has_method("can_damage") \
+				and not get_parent().can_damage(_shooter, collider):
+			return
 		if int(collider.get("health")) > 0 and is_instance_valid(_shooter) \
 				and get_parent().has_method("record_tank_hit"):
 			get_parent().record_tank_hit(_shooter, DAMAGE)

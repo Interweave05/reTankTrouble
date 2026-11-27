@@ -85,18 +85,16 @@ corner_radius_bottom_right = 4
 [node name="HUD" type="CanvasLayer"]
 script = ExtResource("1_hud")
 
-[node name="HostAddress" type="Label" parent="."]
-offset_left = 27.0
-offset_top = 5.0
-offset_right = 884.0
-offset_bottom = 49.0
-mouse_filter = 2
-theme_override_colors/font_color = Color(0.18, 0.21, 0.17, 1)
-theme_override_font_sizes/font_size = 15
-text = ""
+[node name="ExitConfirm" type="ConfirmationDialog" parent="."]
+process_mode = 3
+title = "退出对局"
+size = Vector2i(400, 144)
+dialog_autowrap = true
 visible = false
-autowrap_mode = 3
-max_lines_visible = 2
+transient = true
+exclusive = true
+ok_button_text = "退出对局"
+cancel_button_text = "继续游戏"
 
 [node name="Help" type="Button" parent="."]
 offset_left = 899.0

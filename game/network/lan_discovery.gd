@@ -7,8 +7,8 @@ const QUERY_INTERVAL_MS := 1200
 const ROOM_TIMEOUT_MS := 4000
 const PACKETS_PER_FRAME := 32
 
-var _query := "reTankTrouble/lan/1?".to_ascii_buffer()
-var _reply := "reTankTrouble/lan/1!".to_ascii_buffer()
+var _query := "reTankTrouble/lan/2?".to_ascii_buffer()
+var _reply := "reTankTrouble/lan/2!".to_ascii_buffer()
 var _socket := PacketPeerUDP.new()
 var _advertising := false
 var _next_query := 0
