@@ -208,7 +208,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _is_fire_event(event: InputEvent, mode: int) -> bool:
 	if mode == LocalRoster.ControlMode.MOUSE:
-		return event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+		return event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT
 	return LocalRoster.KEY_BINDINGS.has(mode) and event is InputEventKey and event.pressed \
 		and not event.echo and event.physical_keycode == LocalRoster.KEY_BINDINGS[mode][4]
 
@@ -265,9 +265,11 @@ func _read_drive(team: int) -> Vector2:
 		var tank := _team_tanks[team]
 		var aim := get_global_mouse_position() - tank.global_position
 		var turn := wrapf(aim.angle() - tank.global_rotation, -PI, PI)
-		var throttle := 1.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) \
-				and aim.length_squared() > 400.0 and absf(turn) < 0.55 else 0.0
-		var steering := clampf(turn * 4.0, -1.0, 1.0) if aim.length_squared() > 4.0 else 0.0
+		var following := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) \
+				and aim.length_squared() > 400.0
+		var reversing := following and Input.is_physical_key_pressed(KEY_S)
+		var throttle := (-1.0 if reversing else 1.0) if following else 0.0
+		var steering := clampf(turn * 4.0, -1.0, 1.0) if following else 0.0
 		return Vector2(throttle, steering)
 	if not LocalRoster.KEY_BINDINGS.has(mode):
 		return Vector2.ZERO

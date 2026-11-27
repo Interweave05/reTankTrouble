@@ -110,6 +110,7 @@ func next_round() -> void:
 func host() -> Error:
 	close_room()
 	var peer := ENetMultiplayerPeer.new()
+	peer.set_bind_ip("*")
 	var error := peer.create_server(PORT, MAX_REMOTE_PEERS)
 	if error != OK:
 		_set_status("无法创建房间，请检查 UDP 端口 %d 是否被占用。" % PORT)
@@ -171,7 +172,7 @@ func join(address: String, nickname: String = "") -> void:
 	var target: String = endpoint["host"]
 	var port: int = endpoint["port"]
 	if peer.create_client(target, port) != OK:
-		_set_status("无法发起连接，请检查主机地址和端口。")
+		_set_status("无法发起连接。请确认主机已创建房间，且双方防火墙允许 UDP %d 入站。" % port)
 		return
 	_peer = peer
 	multiplayer.multiplayer_peer = peer
@@ -288,7 +289,7 @@ func _on_server_disconnected() -> void:
 
 func _connection_failed() -> void:
 	if is_online():
-		close_room("连接失败。请检查地址、UDP 端口转发以及主机防火墙。")
+		close_room("连接超时。请确认主机防火墙允许 UDP %d 入站。IPv6 还需使用全局地址并允许路由器入站。" % PORT)
 
 
 func _set_status(message: String) -> void:

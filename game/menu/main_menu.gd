@@ -474,7 +474,7 @@ func _show_join_setup() -> void:
 	_show_rooms([])
 	_show_panel(join_setup, room_list)
 	if _room_search.search_rooms() != OK:
-		%DiscoveryStatus.text = "无法启动局域网搜索，可以手动输入 IPv4、IPv6 或域名。"
+		%DiscoveryStatus.text = "无法启动局域网搜索。请确认 UDP 27043 未被占用，也可以手动输入地址。"
 
 
 func _show_rooms(addresses: Array[String]) -> void:
@@ -487,7 +487,7 @@ func _show_rooms(addresses: Array[String]) -> void:
 			room_list.select(index)
 	if not addresses.is_empty() and room_list.get_selected_items().is_empty():
 		room_list.select(0)
-	%DiscoveryStatus.text = "正在搜索局域网房间…" if addresses.is_empty() else "找到 %d 个可加入的房间" % addresses.size()
+	%DiscoveryStatus.text = "正在通过广播与组播搜索局域网房间…" if addresses.is_empty() else "找到 %d 个可加入的房间" % addresses.size()
 	_update_join_buttons()
 
 
