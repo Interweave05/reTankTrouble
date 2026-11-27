@@ -14,6 +14,7 @@ const Maze := preload("res://arena/maze.gd")
 @onready var _maze: Maze = $Maze
 @onready var _team_tanks: Array[Tank] = [$GreenTank, $RedTank, $YellowTank, $BlueTank]
 @onready var _round_countdown: Timer = $RoundCountdown
+@onready var _combat_audio := $CombatAudio
 
 var _round_finished := false
 var _paused_for_exit := false
@@ -51,7 +52,6 @@ func _enter_tree() -> void:
 		tank.alliance = _alliances[team]
 		if GameSession.series_active:
 			tank.max_health = GameSession.match_health
-			tank.self_damage_enabled = GameSession.match_self_damage
 		if _controls[team] != LocalRoster.ControlMode.EMPTY:
 			_active_teams.append(team)
 			_active_tanks.append(tank)
@@ -71,6 +71,7 @@ func _ready() -> void:
 		var tank := _team_tanks[team]
 		if _active_teams.has(team):
 			tank.health_changed.connect(_on_health_changed)
+			tank.destroyed.connect(_on_tank_destroyed.bind(tank))
 		else:
 			tank.hide()
 			tank.set_physics_process(false)
@@ -291,7 +292,18 @@ func record_tank_distance(tank: Node, distance: float) -> void:
 
 
 func record_tank_shot(tank: Node) -> void:
-	GameSession.add_match_stat(_team_tanks.find(tank), 1, 1.0)
+	var team := _team_tanks.find(tank)
+	GameSession.add_match_stat(team, 1, 1.0)
+	_combat_audio.play_fire(tank.global_position, team)
+	if GameSession.is_online() and multiplayer.is_server():
+		for peer_id in GameSession.ready_guests():
+			GameSession.show_shot_sound.rpc_id(peer_id, GameSession.epoch, team)
+
+
+func play_remote_fire_sound(team: int) -> void:
+	if team < 0 or team >= MAX_SLOTS:
+		return
+	_combat_audio.play_fire(_team_tanks[team].global_position, team)
 
 
 func record_tank_hit(shooter: Node, damage: int) -> void:
@@ -310,8 +322,10 @@ func can_damage(shooter: Object, target: Object) -> bool:
 	if source_tank == null or target_tank == null:
 		return true
 	if source_tank == target_tank:
-		return source_tank.self_damage_enabled
-	return source_tank.alliance != target_tank.alliance
+		return true
+	if source_tank.alliance == target_tank.alliance:
+		return GameSession.match_team_damage
+	return true
 
 
 func _tank_snapshot() -> PackedFloat32Array:
@@ -437,6 +451,10 @@ func _resume_after_exit_dialog() -> void:
 	if _paused_for_exit and not _exit_confirm.visible:
 		_paused_for_exit = false
 		get_tree().paused = false
+
+
+func _on_tank_destroyed(tank: Tank) -> void:
+	_combat_audio.play_explosion(tank.global_position)
 
 
 func _on_health_changed(remaining: int) -> void:

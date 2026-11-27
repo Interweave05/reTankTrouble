@@ -1,9 +1,10 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://arena/arena.gd" id="1_arena"]
 [ext_resource type="Script" path="res://arena/maze.gd" id="2_maze"]
 [ext_resource type="PackedScene" path="res://tank/tank.tscn" id="3_tank"]
 [ext_resource type="PackedScene" path="res://arena/arena_hud.tscn" id="4_hud"]
+[ext_resource type="Script" path="res://audio/combat_audio.gd" id="5_audio"]
 
 [node name="Arena" type="Node2D"]
 position = Vector2(0, 32)
@@ -28,6 +29,9 @@ position = Vector2(250, 574)
 [node name="BlueTank" parent="." instance=ExtResource("3_tank")]
 position = Vector2(680, 80)
 rotation = 3.1415927
+
+[node name="CombatAudio" type="Node2D" parent="."]
+script = ExtResource("5_audio")
 
 [node name="Camera2D" type="Camera2D" parent="."]
 position = Vector2(480, 345.5)

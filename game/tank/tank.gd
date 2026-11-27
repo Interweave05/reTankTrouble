@@ -2,6 +2,7 @@
 extends CharacterBody2D
 
 signal health_changed(remaining: int)
+signal destroyed
 
 const BULLET_SCENE := preload("res://projectile/bullet.tscn")
 const FIRE_COOLDOWN := 0.35
@@ -21,7 +22,6 @@ const BURST_OFFSETS := [
 @export var max_turn_speed := 3.0
 @export_range(1, 99) var max_health := 3
 
-var self_damage_enabled := false
 var alliance := 0
 var _throttle := 0.0
 var _steering := 0.0
@@ -61,6 +61,7 @@ func take_damage(amount: int) -> void:
 	if health == 0:
 		disable_collision()
 		queue_redraw()
+		destroyed.emit()
 		create_tween().tween_method(_update_destruction, 0.0, 1.0, DESTRUCTION_DURATION)
 	else:
 		_update_hit(0.0)
@@ -83,7 +84,7 @@ func try_fire() -> void:
 	get_parent().add_child(bullet)
 	if get_parent().has_method("record_tank_shot"):
 		get_parent().record_tank_shot(self)
-	bullet.launch(self, _muzzle.global_position, global_transform.x, self_damage_enabled)
+	bullet.launch(self, _muzzle.global_position, global_transform.x)
 
 
 func _physics_process(delta: float) -> void:

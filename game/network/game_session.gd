@@ -9,7 +9,7 @@ const MAX_REMOTE_PEERS := MAX_SLOTS - 1
 const ARENA_PATH := "res://arena/arena.tscn"
 const MENU_PATH := "res://menu/main_menu.tscn"
 const DEFAULT_MAP_DENSITY := 1
-const DEFAULT_SELF_DAMAGE := true
+const DEFAULT_TEAM_DAMAGE := false
 const MATCH_STATS_PER_TEAM := 5
 const MATCH_STATS_SIZE := MATCH_STATS_PER_TEAM * MAX_SLOTS
 const LanDiscovery := preload("res://network/lan_discovery.gd")
@@ -22,7 +22,7 @@ var match_health := 3
 var match_rounds := 3
 var match_random_maze := true
 var match_map_density := DEFAULT_MAP_DENSITY
-var match_self_damage := DEFAULT_SELF_DAMAGE
+var match_team_damage := DEFAULT_TEAM_DAMAGE
 var series_active := false
 var match_round := 1
 var match_score := Vector4i.ZERO
@@ -33,7 +33,7 @@ var local_health := 3
 var local_rounds := 3
 var local_random_maze := true
 var local_map_density := DEFAULT_MAP_DENSITY
-var local_self_damage := DEFAULT_SELF_DAMAGE
+var local_team_damage := DEFAULT_TEAM_DAMAGE
 var match_controls := PackedInt32Array(LocalRoster.DEFAULT_CONTROLS)
 var match_teams := PackedInt32Array([0, 1, 2, 3])
 var match_nicknames := PackedStringArray(["玩家", "", "", ""])
@@ -73,7 +73,7 @@ func is_online() -> bool:
 
 func start_local(
 	health: int, rounds: int, random_maze: bool,
-	map_density: int, self_damage: bool, controls: PackedInt32Array,
+	map_density: int, team_damage: bool, controls: PackedInt32Array,
 	teams: PackedInt32Array,
 ) -> void:
 	if LocalRoster.team_selection_error(controls, teams) != "":
@@ -81,12 +81,12 @@ func start_local(
 	close_room()
 	local_controls = controls.duplicate()
 	local_teams = teams.duplicate()
-	_set_match_rules(health, rounds, random_maze, map_density, self_damage)
+	_set_match_rules(health, rounds, random_maze, map_density, team_damage)
 	local_health = match_health
 	local_rounds = match_rounds
 	local_random_maze = match_random_maze
 	local_map_density = match_map_density
-	local_self_damage = match_self_damage
+	local_team_damage = match_team_damage
 	_reset_series()
 	_open_arena()
 
@@ -119,7 +119,7 @@ func host() -> Error:
 	local_slot = 0
 	match_nicknames = PackedStringArray(["", "", "", ""])
 	match_nicknames[local_slot] = _normalize_nickname(local_nickname)
-	_set_match_rules(3, 3, true, DEFAULT_MAP_DENSITY, DEFAULT_SELF_DAMAGE)
+	_set_match_rules(3, 3, true, DEFAULT_MAP_DENSITY, DEFAULT_TEAM_DAMAGE)
 	in_lobby = true
 	_peer = peer
 	multiplayer.multiplayer_peer = peer
@@ -130,12 +130,12 @@ func host() -> Error:
 	return OK
 
 
-func _set_match_rules(health: int, rounds: int, random_maze: bool, map_density: int, self_damage: bool) -> void:
+func _set_match_rules(health: int, rounds: int, random_maze: bool, map_density: int, team_damage: bool) -> void:
 	match_health = clampi(health, 1, 10)
 	match_rounds = clampi(rounds, 1, 15)
 	match_random_maze = random_maze
 	match_map_density = clampi(map_density, 0, 2)
-	match_self_damage = self_damage
+	match_team_damage = team_damage
 
 
 func _reset_series() -> void:
@@ -308,7 +308,7 @@ func _send_round(peer_id: int) -> void:
 	peer_ready[peer_id] = false
 	_begin_round.rpc_id(
 		peer_id, epoch, match_health, match_rounds, match_random_maze,
-		match_round, match_score, maze_seed, match_map_density, match_self_damage,
+		match_round, match_score, maze_seed, match_map_density, match_team_damage,
 		match_stats, match_controls, match_teams, match_nicknames, int(peer_to_slot[peer_id])
 	)
 
@@ -347,13 +347,13 @@ func _publish_lobby() -> void:
 func _send_lobby(peer_id: int) -> void:
 	_receive_lobby.rpc_id(
 		peer_id, match_controls, match_teams, match_nicknames, lobby_owners,
-		match_health, match_rounds, match_random_maze, match_map_density, match_self_damage
+		match_health, match_rounds, match_random_maze, match_map_density, match_team_damage
 	)
 
 
-func set_lobby_rules(health: int, rounds: int, random_maze: bool, density: int, self_damage: bool) -> void:
+func set_lobby_rules(health: int, rounds: int, random_maze: bool, density: int, team_damage: bool) -> void:
 	if in_lobby and multiplayer.is_server():
-		_set_match_rules(health, rounds, random_maze, density, self_damage)
+		_set_match_rules(health, rounds, random_maze, density, team_damage)
 		_publish_lobby()
 
 
@@ -449,7 +449,7 @@ func _apply_lobby_choice(peer_id: int, slot: int, alliance: int, mode: int) -> v
 func _receive_lobby(
 	controls: PackedInt32Array, teams: PackedInt32Array,
 	nicknames: PackedStringArray, owners: PackedInt32Array,
-	health: int, rounds: int, random_maze: bool, density: int, self_damage: bool,
+	health: int, rounds: int, random_maze: bool, density: int, team_damage: bool,
 ) -> void:
 	if not is_online() or series_active:
 		return
@@ -459,7 +459,7 @@ func _receive_lobby(
 	match_teams = teams
 	match_nicknames = nicknames
 	lobby_owners = owners
-	_set_match_rules(health, rounds, random_maze, density, self_damage)
+	_set_match_rules(health, rounds, random_maze, density, team_damage)
 	local_slot = owners.find(multiplayer.get_unique_id())
 	_set_status("")
 	lobby_changed.emit()
@@ -546,7 +546,7 @@ func reject_join(message: String) -> void:
 func _begin_round(
 	round_id: int, health: int, rounds: int, random_maze: bool,
 	current_round: int, score: Vector4i, layout_seed: int,
-	map_density: int, self_damage: bool, stats: PackedFloat32Array,
+	map_density: int, team_damage: bool, stats: PackedFloat32Array,
 	controls: PackedInt32Array, teams: PackedInt32Array,
 	nicknames: PackedStringArray, assigned_slot: int,
 ) -> void:
@@ -554,7 +554,7 @@ func _begin_round(
 		return
 	in_lobby = false
 	epoch = round_id
-	_set_match_rules(health, rounds, random_maze, map_density, self_damage)
+	_set_match_rules(health, rounds, random_maze, map_density, team_damage)
 	match_round = clampi(current_round, 1, match_rounds)
 	match_score = score
 	match_stats = stats
@@ -627,6 +627,12 @@ func _is_authorized_player(round_id: int, slot: int) -> bool:
 func show_next_round_votes(round_id: int, votes: PackedInt32Array) -> void:
 	if round_id == epoch and is_instance_valid(arena):
 		arena.apply_next_round_votes(votes)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func show_shot_sound(round_id: int, slot: int) -> void:
+	if round_id == epoch and is_instance_valid(arena):
+		arena.play_remote_fire_sound(slot)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")

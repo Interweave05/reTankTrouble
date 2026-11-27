@@ -249,20 +249,20 @@ popup/item_1/id = 1
 popup/item_2/text = "密集"
 popup/item_2/id = 2
 
-[node name="SelfDamageLabel" type="Label" parent="LocalSetup/Rules"]
+[node name="TeamDamageLabel" type="Label" parent="LocalSetup/Rules"]
 layout_mode = 2
-text = "弹丸友伤"
+text = "队友伤害"
 
-[node name="MatchSelfDamage" type="CheckButton" parent="LocalSetup/Rules"]
+[node name="MatchTeamDamage" type="CheckButton" parent="LocalSetup/Rules"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 size_flags_horizontal = 3
-button_pressed = true
+button_pressed = false
 theme_override_icons/checked = ExtResource("2_switch_on")
 theme_override_icons/unchecked = ExtResource("3_switch_off")
-text = "允许反弹自伤"
-tooltip_text = "开启后，反弹过的弹丸可以打伤发射它的坦克。"
+text = "允许伤害队友"
+tooltip_text = "开启后，弹丸可以伤害同队坦克。反弹弹丸始终可以伤害开火者。"
 
 [node name="StartLocal" type="Button" parent="LocalSetup"]
 unique_name_in_owner = true

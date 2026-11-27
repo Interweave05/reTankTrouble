@@ -29,7 +29,7 @@ const WALLS := [
 @onready var match_rounds: SpinBox = %MatchRounds
 @onready var match_map: OptionButton = %MatchMap
 @onready var match_density: OptionButton = %MatchDensity
-@onready var match_self_damage: CheckButton = %MatchSelfDamage
+@onready var match_team_damage: CheckButton = %MatchTeamDamage
 @onready var lan: VBoxContainer = %Lan
 @onready var join_setup: VBoxContainer = %JoinSetup
 @onready var room_list: ItemList = %RoomList
@@ -54,7 +54,7 @@ var _role_seats: Array[Button] = []
 @onready var _local_rounds := GameSession.local_rounds
 @onready var _local_map := 1 if GameSession.local_random_maze else 0
 @onready var _local_density := GameSession.local_map_density
-@onready var _local_self_damage := GameSession.local_self_damage
+@onready var _local_team_damage := GameSession.local_team_damage
 var _local_role_draft := PackedInt32Array()
 var _local_team_draft := PackedInt32Array()
 var _room_search := LanDiscovery.new()
@@ -205,7 +205,7 @@ func _show_local_setup() -> void:
 	match_rounds.value = _local_rounds
 	match_map.select(_local_map)
 	match_density.select(_local_density)
-	match_self_damage.set_pressed_no_signal(_local_self_damage)
+	match_team_damage.set_pressed_no_signal(_local_team_damage)
 	_update_density_option(match_map.selected)
 	_show_panel(local_setup, %StartLocal)
 
@@ -227,7 +227,7 @@ func _load_room_rules() -> void:
 	match_rounds.value = GameSession.match_rounds
 	match_map.select(1 if GameSession.match_random_maze else 0)
 	match_density.select(GameSession.match_map_density)
-	match_self_damage.set_pressed_no_signal(GameSession.match_self_damage)
+	match_team_damage.set_pressed_no_signal(GameSession.match_team_damage)
 	_update_density_option(match_map.selected)
 
 
@@ -235,7 +235,7 @@ func _set_rules_editable(editable: bool) -> void:
 	match_health.editable = editable
 	match_rounds.editable = editable
 	match_map.disabled = not editable
-	match_self_damage.disabled = not editable
+	match_team_damage.disabled = not editable
 
 
 func _start_match() -> void:
@@ -244,7 +244,7 @@ func _start_match() -> void:
 	if _showing_room_rules:
 		GameSession.set_lobby_rules(
 			int(match_health.value), int(match_rounds.value), match_map.selected == 1,
-			match_density.selected, match_self_damage.button_pressed
+			match_density.selected, match_team_damage.button_pressed
 		)
 		_return_home()
 		return
@@ -252,7 +252,7 @@ func _start_match() -> void:
 	_local_rounds = int(match_rounds.value)
 	_local_map = match_map.selected
 	_local_density = match_density.selected
-	_local_self_damage = match_self_damage.button_pressed
+	_local_team_damage = match_team_damage.button_pressed
 	%RoleSetupTitle.text = "选择角色与队伍"
 	%StartRoles.text = "开始对战"
 	%StartRoles.show()
@@ -461,7 +461,7 @@ func _start_selected_match() -> void:
 	var teams := _selected_teams()
 	GameSession.start_local(
 		_local_health, _local_rounds, _local_map == 1,
-		_local_density, _local_self_damage, controls, teams,
+		_local_density, _local_team_damage, controls, teams,
 	)
 
 
