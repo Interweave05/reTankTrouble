@@ -276,58 +276,64 @@ layout_mode = 2
 custom_minimum_size = Vector2(0, 48)
 text = "返回"
 
-[node name="RoleSetup" type="VBoxContainer" parent="."]
+[node name="RoleScroll" type="ScrollContainer" parent="."]
 unique_name_in_owner = true
 visible = false
 offset_left = 58.0
-offset_top = 200.0
+offset_top = 185.0
 offset_right = 902.0
-offset_bottom = 630.0
-theme_override_constants/separation = 12
+offset_bottom = 738.0
+horizontal_scroll_mode = 0
 
-[node name="RoleSetupTitle" type="Label" parent="RoleSetup"]
+[node name="RoleSetup" type="VBoxContainer" parent="RoleScroll"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 25
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="RoleSetupTitle" type="Label" parent="RoleScroll/RoleSetup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 23
 text = "选择角色"
 horizontal_alignment = 1
 
-[node name="RoleRows" type="HBoxContainer" parent="RoleSetup"]
+[node name="RoleRows" type="HBoxContainer" parent="RoleScroll/RoleSetup"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
 
-[node name="LobbyTeamSizes" type="Label" parent="RoleSetup"]
+[node name="LobbyTeamSizes" type="Label" parent="RoleScroll/RoleSetup"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 horizontal_alignment = 1
 
-[node name="RoleStatus" type="Label" parent="RoleSetup"]
+[node name="RoleStatus" type="Label" parent="RoleScroll/RoleSetup"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 23)
+custom_minimum_size = Vector2(0, 20)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.61, 0.21, 0.16, 1)
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 horizontal_alignment = 1
 
-[node name="StartRoles" type="Button" parent="RoleSetup"]
+[node name="StartRoles" type="Button" parent="RoleScroll/RoleSetup"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 48)
+custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 text = "开始对战"
 
-[node name="LobbySettings" type="Button" parent="RoleSetup"]
+[node name="LobbySettings" type="Button" parent="RoleScroll/RoleSetup"]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(0, 48)
+custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 text = "对局设置"
 
-[node name="RoleBack" type="Button" parent="RoleSetup"]
+[node name="RoleBack" type="Button" parent="RoleScroll/RoleSetup"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 48)
+custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 text = "返回对局设置"
 

@@ -23,6 +23,7 @@ const WALLS := [
 
 @onready var home: VBoxContainer = %Home
 @onready var local_setup: VBoxContainer = %LocalSetup
+@onready var role_scroll: ScrollContainer = %RoleScroll
 @onready var role_setup: VBoxContainer = %RoleSetup
 @onready var match_health: SpinBox = %MatchHealth
 @onready var match_rounds: SpinBox = %MatchRounds
@@ -142,6 +143,7 @@ func _show_panel(panel: Control, focus: Control) -> void:
 		_room_search.stop()
 	home.visible = panel == home
 	local_setup.visible = panel == local_setup
+	role_scroll.visible = panel == role_setup
 	role_setup.visible = panel == role_setup
 	lan.visible = panel == lan
 	join_setup.visible = panel == join_setup
@@ -273,24 +275,24 @@ func _build_role_choices() -> void:
 		var card := VBoxContainer.new()
 		card.custom_minimum_size = Vector2(198, 0)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.add_theme_constant_override("separation", 6)
+		card.add_theme_constant_override("separation", 4)
 		%RoleRows.add_child(card)
 
 		var portrait := TankPortrait.new()
 		portrait.hull_color = LocalRoster.HULL_COLORS[team]
-		portrait.custom_minimum_size = Vector2(128, 62)
+		portrait.custom_minimum_size = Vector2(128, 54)
 		portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(portrait)
 		var name_label := Label.new()
 		name_label.text = LocalRoster.TEAM_NAMES[team]
-		name_label.custom_minimum_size.y = 28.0
+		name_label.custom_minimum_size.y = 24.0
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_label.add_theme_color_override("font_color", LocalRoster.TEXT_COLORS[team])
 		card.add_child(name_label)
 
 		var role := OptionButton.new()
-		role.custom_minimum_size = Vector2(0, 40)
+		role.custom_minimum_size = Vector2(0, 36)
 		role.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		role.add_item("空位")
 		role.add_item("AI")
@@ -299,7 +301,7 @@ func _build_role_choices() -> void:
 		_role_types.append(role)
 
 		var seat := Button.new()
-		seat.custom_minimum_size.y = 40.0
+		seat.custom_minimum_size.y = 36.0
 		seat.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		seat.add_theme_color_override("font_disabled_color", LocalRoster.TEXT_COLORS[team])
 		seat.add_theme_stylebox_override("disabled", get_theme_stylebox("normal", "Button"))
@@ -309,7 +311,7 @@ func _build_role_choices() -> void:
 		_role_seats.append(seat)
 
 		var alliance := OptionButton.new()
-		alliance.custom_minimum_size = Vector2(0, 40)
+		alliance.custom_minimum_size = Vector2(0, 36)
 		alliance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for alliance_index in range(LocalRoster.ALLIANCE_NAMES.size()):
 			alliance.add_item(LocalRoster.ALLIANCE_NAMES[alliance_index], alliance_index)
@@ -318,7 +320,7 @@ func _build_role_choices() -> void:
 		_role_teams.append(alliance)
 
 		var controls := OptionButton.new()
-		controls.custom_minimum_size = Vector2(0, 40)
+		controls.custom_minimum_size = Vector2(0, 36)
 		controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for mode in LocalRoster.PLAYER_MODES:
 			controls.add_item(LocalRoster.CONTROL_NAMES[mode], mode)
