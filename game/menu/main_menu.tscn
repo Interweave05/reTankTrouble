@@ -265,6 +265,46 @@ layout_mode = 2
 custom_minimum_size = Vector2(0, 48)
 text = "返回"
 
+[node name="RoleSetup" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+offset_left = 220.0
+offset_top = 200.0
+offset_right = 740.0
+offset_bottom = 630.0
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="RoleSetup"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 25
+text = "选择角色"
+horizontal_alignment = 1
+
+[node name="RoleRows" type="VBoxContainer" parent="RoleSetup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="RoleStatus" type="Label" parent="RoleSetup"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 23)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.61, 0.21, 0.16, 1)
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 1
+
+[node name="StartRoles" type="Button" parent="RoleSetup"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+text = "开始对战"
+
+[node name="RoleBack" type="Button" parent="RoleSetup"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+text = "返回对局设置"
+
 [node name="Lan" type="VBoxContainer" parent="."]
 unique_name_in_owner = true
 visible = false

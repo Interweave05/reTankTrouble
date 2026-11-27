@@ -21,14 +21,12 @@ const WALL_COUNT_RANGES := [Vector2i(10, 16), Vector2i(20, 26), Vector2i(32, 38)
 		wall_points = value
 		queue_redraw()
 
+var _drive_clearance: Array[Rect2] = []
 
-func randomize_layout(
-	green_spawn: Vector2, red_spawn: Vector2, layout_seed: int, density: int = 1,
-) -> void:
+
+func randomize_layout(layout_seed: int, density: int = 1) -> void:
 	# Grid cells are the clear spaces. Wall keys occupy the edges between them.
 	var cell_size := size / Vector2(GRID_SIZE)
-	var green_exit := Vector2i(green_spawn / cell_size) * 2 + Vector2i.ONE + Vector2i.RIGHT
-	var red_exit := Vector2i(red_spawn / cell_size) * 2 + Vector2i.ONE + Vector2i.LEFT
 	var candidates: Array[Vector2i] = []
 	for y in range(GRID_SIZE.y):
 		for x in range(GRID_SIZE.x):
@@ -37,8 +35,6 @@ func randomize_layout(
 				candidates.append(center + Vector2i.RIGHT)
 			if y + 1 < GRID_SIZE.y:
 				candidates.append(center + Vector2i.DOWN)
-	candidates.erase(green_exit)
-	candidates.erase(red_exit)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = layout_seed
 	for index in range(candidates.size() - 1, 0, -1):
@@ -63,6 +59,44 @@ func randomize_layout(
 		if edges.size() == target:
 			break
 	wall_points = points
+
+
+func build_routes(tank_radius: float) -> AStar2D:
+	_drive_clearance.clear()
+	var points := _all_wall_points()
+	for index in range(0, points.size() - 1, 2):
+		_drive_clearance.append(_wall_rect(points[index], points[index + 1]).grow(tank_radius + 2.0))
+
+	var routes := AStar2D.new()
+	var cell_size := size / Vector2(GRID_SIZE)
+	for y in range(GRID_SIZE.y):
+		for x in range(GRID_SIZE.x):
+			var id := y * GRID_SIZE.x + x
+			var center := to_global((Vector2(x, y) + Vector2(0.5, 0.5)) * cell_size)
+			routes.add_point(id, center)
+			if x > 0 and can_drive_between(center, routes.get_point_position(id - 1)):
+				routes.connect_points(id, id - 1)
+			var above := id - GRID_SIZE.x
+			if y > 0 and can_drive_between(center, routes.get_point_position(above)):
+				routes.connect_points(id, above)
+	return routes
+
+
+func can_drive_between(start: Vector2, end: Vector2) -> bool:
+	var from := to_local(start)
+	var to := to_local(end)
+	var bounds := Rect2(from, to - from).abs().grow(0.1)
+	for wall in _drive_clearance:
+		if not bounds.intersects(wall):
+			continue
+		if wall.has_point(from) or wall.has_point(to):
+			return false
+		var corners := [wall.position, Vector2(wall.end.x, wall.position.y),
+			wall.end, Vector2(wall.position.x, wall.end.y)]
+		for index in range(corners.size()):
+			if Geometry2D.segment_intersects_segment(from, to, corners[index], corners[(index + 1) % 4]) != null:
+				return false
+	return true
 
 
 func _grid_is_connected(edges: Dictionary) -> bool:

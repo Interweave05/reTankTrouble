@@ -9,6 +9,7 @@ const DEFAULT_MAP_DENSITY := 1
 const MATCH_STATS_PER_TEAM := 5
 const MATCH_STATS_SIZE := MATCH_STATS_PER_TEAM * 2
 const LanDiscovery := preload("res://network/lan_discovery.gd")
+const LocalRoster := preload("res://arena/local_roster.gd")
 
 var arena: Node
 var guest_id := 0
@@ -22,8 +23,9 @@ var match_map_density := DEFAULT_MAP_DENSITY
 var match_self_damage := false
 var series_active := false
 var match_round := 1
-var match_score := Vector2i.ZERO
+var match_score := Vector4i.ZERO
 var match_stats := PackedFloat32Array()
+var local_controls := PackedInt32Array(LocalRoster.DEFAULT_CONTROLS)
 var maze_seed := 0
 var host_address := ""
 var room_discoverable := false
@@ -51,9 +53,14 @@ func is_online() -> bool:
 
 func start_local(
 	health: int, rounds: int, random_maze: bool,
-	map_density: int = DEFAULT_MAP_DENSITY, self_damage: bool = false,
+	map_density: int, self_damage: bool, controls: PackedInt32Array,
 ) -> void:
+	if not LocalRoster.selection_error(controls).is_empty():
+		return
+	close_room()
+	local_controls = controls.duplicate()
 	_configure_series(health, rounds, random_maze, map_density, self_damage)
+	_reset_match_stats(LocalRoster.TEAM_NAMES.size())
 	_open_arena()
 
 
@@ -62,8 +69,8 @@ func next_round() -> void:
 		return
 	if match_round == match_rounds:
 		match_round = 1
-		match_score = Vector2i.ZERO
-		_reset_match_stats()
+		match_score = Vector4i.ZERO
+		_reset_match_stats(2 if is_online() else LocalRoster.TEAM_NAMES.size())
 	else:
 		match_round += 1
 	maze_seed = randi()
@@ -114,21 +121,20 @@ func _configure_series(
 	match_self_damage = self_damage
 	series_active = true
 	match_round = 1
-	match_score = Vector2i.ZERO
+	match_score = Vector4i.ZERO
 	_reset_match_stats()
 	maze_seed = randi()
 
 
-func _reset_match_stats() -> void:
-	match_stats.resize(MATCH_STATS_SIZE)
+func _reset_match_stats(team_count: int = 2) -> void:
+	match_stats.resize(team_count * MATCH_STATS_PER_TEAM)
 	match_stats.fill(0.0)
 
 
-func add_match_stat(is_green: bool, stat_index: int, amount: float) -> void:
-	if not series_active or match_stats.size() != MATCH_STATS_SIZE:
+func add_match_stat(team: int, stat_index: int, amount: float) -> void:
+	var index := team * MATCH_STATS_PER_TEAM + stat_index
+	if not series_active or team < 0 or index >= match_stats.size():
 		return
-	var team_offset := 0 if is_green else MATCH_STATS_PER_TEAM
-	var index := team_offset + clampi(stat_index, 0, MATCH_STATS_PER_TEAM - 1)
 	match_stats[index] += amount
 
 
@@ -181,7 +187,8 @@ func _on_peer_connected(peer_id: int) -> void:
 func _send_round() -> void:
 	_begin_round.rpc_id(
 		guest_id, epoch, match_health, match_rounds, match_random_maze,
-		match_round, match_score, maze_seed, match_map_density, match_self_damage, match_stats,
+		match_round, Vector2i(match_score.x, match_score.y), maze_seed,
+		match_map_density, match_self_damage, match_stats,
 	)
 
 
@@ -227,7 +234,7 @@ func _begin_round(
 	match_map_density = clampi(map_density, 0, 2)
 	match_self_damage = self_damage
 	match_round = clampi(current_round, 1, match_rounds)
-	match_score = score
+	match_score = Vector4i(score.x, score.y, 0, 0)
 	match_stats = stats.duplicate() if stats.size() == MATCH_STATS_SIZE else PackedFloat32Array()
 	if match_stats.is_empty():
 		_reset_match_stats()

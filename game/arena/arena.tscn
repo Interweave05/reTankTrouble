@@ -22,6 +22,13 @@ position = Vector2(880, 474)
 rotation = 3.1415927
 hull_color = Color(0.67, 0.24, 0.2, 1)
 
+[node name="YellowTank" parent="." instance=ExtResource("3_tank")]
+position = Vector2(250, 574)
+
+[node name="BlueTank" parent="." instance=ExtResource("3_tank")]
+position = Vector2(680, 80)
+rotation = 3.1415927
+
 [node name="Camera2D" type="Camera2D" parent="."]
 position = Vector2(480, 345.5)
 

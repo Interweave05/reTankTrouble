@@ -8,6 +8,8 @@ const WINDOW_RESOLUTIONS := [
 	Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1600, 900), Vector2i(1920, 1080),
 ]
 const LanDiscovery := preload("res://network/lan_discovery.gd")
+const LocalRoster := preload("res://arena/local_roster.gd")
+const TankPortrait := preload("res://arena/tank_portrait.gd")
 const WALLS := [
 	Vector4(42, 40, 240, 40), Vector4(42, 40, 42, 205),
 	Vector4(42, 145, 180, 145), Vector4(180, 145, 180, 235),
@@ -21,6 +23,7 @@ const WALLS := [
 
 @onready var home: VBoxContainer = %Home
 @onready var local_setup: VBoxContainer = %LocalSetup
+@onready var role_setup: VBoxContainer = %RoleSetup
 @onready var match_health: SpinBox = %MatchHealth
 @onready var match_rounds: SpinBox = %MatchRounds
 @onready var match_map: OptionButton = %MatchMap
@@ -39,6 +42,8 @@ const WALLS := [
 @onready var settings_status: Label = %SettingsStatus
 
 var _hosting := false
+var _role_types: Array[OptionButton] = []
+var _role_controls: Array[OptionButton] = []
 var _room_search := LanDiscovery.new()
 var _confirmed_resolution_index := 0
 var _previous_window_size := Vector2i.ZERO
@@ -64,6 +69,9 @@ func _ready() -> void:
 	%Local.pressed.connect(func(): _show_setup(false))
 	%StartLocal.pressed.connect(_start_match)
 	%LocalBack.pressed.connect(_return_home)
+	%RoleBack.pressed.connect(_return_home)
+	%StartRoles.pressed.connect(_start_local_match)
+	_build_role_choices()
 	%Online.pressed.connect(func(): _show_panel(lan, %Host))
 	%Options.pressed.connect(func(): _show_panel(settings, fullscreen))
 	%Quit.pressed.connect(func(): get_tree().quit())
@@ -119,6 +127,7 @@ func _show_panel(panel: Control, focus: Control) -> void:
 		_room_search.stop()
 	home.visible = panel == home
 	local_setup.visible = panel == local_setup
+	role_setup.visible = panel == role_setup
 	lan.visible = panel == lan
 	join_setup.visible = panel == join_setup
 	settings.visible = panel == settings
@@ -126,6 +135,9 @@ func _show_panel(panel: Control, focus: Control) -> void:
 
 
 func _return_home() -> void:
+	if role_setup.visible:
+		_show_panel(local_setup, %StartLocal)
+		return
 	if join_setup.visible:
 		GameSession.close_room()
 		_show_panel(lan, %Join)
@@ -143,23 +155,88 @@ func _show_setup(hosting: bool) -> void:
 	if hosting:
 		GameSession.close_room()
 	%SetupTitle.text = "局域网对局设置" if hosting else "本地对局设置"
-	%StartLocal.text = "创建房间" if hosting else "开始对战"
+	%StartLocal.text = "创建房间" if hosting else "下一步：选择角色"
 	_show_panel(local_setup, %StartLocal)
 
 
 func _start_match() -> void:
 	match_health.apply()
 	match_rounds.apply()
-	var health := int(match_health.value)
-	var rounds := int(match_rounds.value)
-	var random_maze := match_map.selected == 1
-	var density := match_density.selected
-	var self_damage := match_self_damage.button_pressed
-	if _hosting:
-		if GameSession.host(health, rounds, random_maze, density, self_damage) != OK:
-			_show_panel(lan, %Host)
-	else:
-		GameSession.start_local(health, rounds, random_maze, density, self_damage)
+	if not _hosting:
+		_show_panel(role_setup, _role_types[0])
+		return
+	if GameSession.host(
+		int(match_health.value), int(match_rounds.value), match_map.selected == 1,
+		match_density.selected, match_self_damage.button_pressed,
+	) != OK:
+		_show_panel(lan, %Host)
+
+
+func _build_role_choices() -> void:
+	for team in LocalRoster.DISPLAY_ORDER:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		%RoleRows.add_child(row)
+
+		var portrait := TankPortrait.new()
+		portrait.hull_color = LocalRoster.HULL_COLORS[team]
+		portrait.custom_minimum_size = Vector2(68, 34)
+		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(portrait)
+		var name_label := Label.new()
+		name_label.text = LocalRoster.TEAM_NAMES[team]
+		name_label.custom_minimum_size.x = 65.0
+		name_label.add_theme_color_override("font_color", LocalRoster.TEXT_COLORS[team])
+		row.add_child(name_label)
+
+		var role := OptionButton.new()
+		role.custom_minimum_size = Vector2(134, 44)
+		role.add_item("空位")
+		role.add_item("AI")
+		role.add_item("玩家")
+		row.add_child(role)
+		_role_types.append(role)
+
+		var controls := OptionButton.new()
+		controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for mode in LocalRoster.PLAYER_MODES:
+			controls.add_item(LocalRoster.CONTROL_NAMES[mode], mode)
+		row.add_child(controls)
+		_role_controls.append(controls)
+
+		var mode := GameSession.local_controls[team]
+		role.select(mini(mode, 2))
+		var player_mode: int = mode if mode >= 2 else LocalRoster.PREFERRED_CONTROLS[team]
+		controls.select(controls.get_item_index(player_mode))
+		role.item_selected.connect(_update_role_choices)
+		controls.item_selected.connect(_update_role_choices)
+	_update_role_choices()
+
+
+func _selected_roles() -> PackedInt32Array:
+	var controls := PackedInt32Array([0, 0, 0, 0])
+	for row in range(_role_types.size()):
+		var team: int = LocalRoster.DISPLAY_ORDER[row]
+		var role := _role_types[row].selected
+		controls[team] = _role_controls[row].get_selected_id() if role == 2 else role
+	return controls
+
+
+func _update_role_choices(_index: int = -1) -> void:
+	for team in range(_role_types.size()):
+		var controls := _role_controls[team]
+		controls.disabled = _role_types[team].selected != 2
+		controls.tooltip_text = LocalRoster.CONTROL_GUIDES[controls.get_selected_id()]
+	var message := LocalRoster.selection_error(_selected_roles())
+	%RoleStatus.text = message
+	%StartRoles.disabled = not message.is_empty()
+
+
+func _start_local_match() -> void:
+	GameSession.start_local(
+		int(match_health.value), int(match_rounds.value), match_map.selected == 1,
+		match_density.selected, match_self_damage.button_pressed, _selected_roles(),
+	)
 
 
 func _update_density_option(map_index: int) -> void:

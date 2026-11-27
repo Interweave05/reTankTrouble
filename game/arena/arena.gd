@@ -2,10 +2,17 @@ extends Node2D
 
 const SNAPSHOT_INTERPOLATION_DELAY := 0.025
 const SNAPSHOT_HISTORY_LIMIT := 4
+const PREFERRED_SPAWN_GAP := 180.0
+const LocalRoster := preload("res://arena/local_roster.gd")
+const TankAI := preload("res://arena/tank_ai.gd")
+const Tank := preload("res://tank/tank.gd")
+const Maze := preload("res://arena/maze.gd")
 
 @onready var green := $GreenTank
 @onready var red := $RedTank
 @onready var hud := $HUD
+@onready var _maze: Maze = $Maze
+@onready var _team_tanks: Array[Tank] = [$GreenTank, $RedTank, $YellowTank, $BlueTank]
 
 var _round_finished := false
 var _host_confirmed := false
@@ -17,23 +24,33 @@ var _ticks := 0
 var _remote_shots := PackedVector2Array()
 var _shot_display: Node2D
 var _snapshot_history: Array[Dictionary] = []
+var _controls := PackedInt32Array()
+var _active_teams: Array[int] = []
+var _active_tanks: Array[Tank] = []
+var _bots: Dictionary[int, TankAI] = {}
+var _pending_fire: Dictionary[int, bool] = {}
 
 @onready var _round_countdown: Timer = $RoundCountdown
 
 
 func _enter_tree() -> void:
-	if not GameSession.series_active:
-		return
-	$GreenTank.max_health = GameSession.match_health
-	$RedTank.max_health = GameSession.match_health
-	$GreenTank.self_damage_enabled = GameSession.match_self_damage
-	$RedTank.self_damage_enabled = GameSession.match_self_damage
-	if GameSession.match_random_maze:
-		var maze := $Maze
-		maze.randomize_layout(
-			$GreenTank.position - maze.position, $RedTank.position - maze.position,
-			GameSession.maze_seed, GameSession.match_map_density,
-		)
+	if GameSession.is_online():
+		_controls = PackedInt32Array([LocalRoster.ControlMode.WASD, LocalRoster.ControlMode.ARROWS, 0, 0])
+	else:
+		_controls = GameSession.local_controls
+	var tanks: Array[Tank] = [$GreenTank, $RedTank, $YellowTank, $BlueTank]
+	for team in range(tanks.size()):
+		var tank := tanks[team]
+		tank.hull_color = LocalRoster.HULL_COLORS[team]
+		if GameSession.series_active:
+			tank.max_health = GameSession.match_health
+			tank.self_damage_enabled = GameSession.match_self_damage
+		if _controls[team] != LocalRoster.ControlMode.EMPTY:
+			_active_teams.append(team)
+			_active_tanks.append(tank)
+	if GameSession.series_active and GameSession.match_random_maze:
+		var maze: Maze = $Maze
+		maze.randomize_layout(GameSession.maze_seed, GameSession.match_map_density)
 
 
 func _ready() -> void:
@@ -41,12 +58,61 @@ func _ready() -> void:
 	set_process(false)
 	_round_countdown.timeout.connect(_request_next_round)
 	hud.next_round_requested.connect(_request_next_round)
-	green.health_changed.connect(_on_health_changed)
-	red.health_changed.connect(_on_health_changed)
+	for team in range(_team_tanks.size()):
+		var tank := _team_tanks[team]
+		if _active_teams.has(team):
+			tank.health_changed.connect(_on_health_changed)
+		else:
+			tank.hide()
+			tank.set_physics_process(false)
+			tank.disable_collision()
+	var routes := _maze.build_routes(_active_tanks[0].get_turn_clearance())
+	_randomize_spawns(routes)
 	hud.set_context(GameSession.is_online(), multiplayer.is_server(), GameSession.host_address)
+	hud.set_roster(_active_teams, _controls)
 	_update_health()
 	if GameSession.is_online():
 		_setup_online()
+	elif _controls.has(LocalRoster.ControlMode.AI):
+		for team in _active_teams:
+			if _controls[team] == LocalRoster.ControlMode.AI:
+				_bots[team] = TankAI.new(_team_tanks[team], _maze, routes)
+
+
+func _randomize_spawns(routes: AStar2D) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = GameSession.maze_seed ^ 0x53504157 if GameSession.series_active else randi()
+	var point_ids := routes.get_point_ids()
+	point_ids.sort()
+	var available: Array[int] = []
+	for id in point_ids:
+		if not routes.get_point_connections(id).is_empty():
+			available.append(id)
+	if available.size() < _active_tanks.size():
+		return
+
+	var placed := PackedVector2Array()
+	for tank in _active_tanks:
+		var spaced: Array[int] = []
+		for id in available:
+			var point := routes.get_point_position(id)
+			var too_close := false
+			for spawn in placed:
+				if point.distance_squared_to(spawn) < PREFERRED_SPAWN_GAP * PREFERRED_SPAWN_GAP:
+					too_close = true
+					break
+			if not too_close:
+				spaced.append(id)
+		var choices := available if spaced.is_empty() else spaced
+		var id := choices[rng.randi_range(0, choices.size() - 1)]
+		available.erase(id)
+		tank.global_position = routes.get_point_position(id)
+		placed.append(tank.global_position)
+
+		var exits := routes.get_point_connections(id)
+		exits.sort()
+		var exit_id := exits[rng.randi_range(0, exits.size() - 1)]
+		tank.global_rotation = tank.global_position.angle_to_point(routes.get_point_position(exit_id))
 
 
 func _setup_online() -> void:
@@ -67,7 +133,7 @@ func _physics_process(delta: float) -> void:
 	if GameSession.is_online():
 		_step_online(delta)
 	elif not _round_finished:
-		_step_local()
+		_step_local(delta)
 
 
 func _process(_delta: float) -> void:
@@ -77,17 +143,46 @@ func _process(_delta: float) -> void:
 		hud.set_round_countdown(ceili(_round_countdown.time_left))
 
 
-func _step_local() -> void:
+func _step_local(delta: float) -> void:
 	if hud.guide_is_open():
-		green.set_drive(0, 0)
-		red.set_drive(0, 0)
+		for tank in _active_tanks:
+			tank.set_drive(0, 0)
+		_pending_fire.clear()
 		return
-	green.set_drive(_axis(KEY_S, KEY_W), _axis(KEY_A, KEY_D))
-	red.set_drive(_axis(KEY_DOWN, KEY_UP), _axis(KEY_LEFT, KEY_RIGHT))
-	if Input.is_action_just_pressed("green_fire"):
-		green.try_fire()
-	if Input.is_action_just_pressed("red_fire"):
-		red.try_fire()
+	for team in _active_teams:
+		var tank := _team_tanks[team]
+		if tank.health == 0:
+			continue
+		var mode := _controls[team]
+		if mode == LocalRoster.ControlMode.AI:
+			_bots[team].step(delta, _active_tanks)
+		elif mode == LocalRoster.ControlMode.MOUSE:
+			var aim := get_global_mouse_position() - tank.global_position
+			var turn := wrapf(aim.angle() - tank.global_rotation, -PI, PI)
+			var throttle := 0.0
+			if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) \
+					and aim.length_squared() > 400.0 and absf(turn) < 0.55:
+				throttle = 1.0
+			tank.set_drive(throttle, turn * 4.0 if aim.length_squared() > 4.0 else 0.0)
+		else:
+			var keys: Array = LocalRoster.KEY_BINDINGS[mode]
+			tank.set_drive(_axis(keys[1], keys[0]), _axis(keys[2], keys[3]))
+		if _pending_fire.has(team):
+			tank.try_fire()
+	_pending_fire.clear()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if GameSession.is_online() or _round_finished or hud.guide_is_open():
+		return
+	for team in _active_teams:
+		var mode := _controls[team]
+		if mode == LocalRoster.ControlMode.MOUSE:
+			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+				_pending_fire[team] = true
+		elif LocalRoster.KEY_BINDINGS.has(mode) and event is InputEventKey and event.pressed and not event.echo:
+			if event.physical_keycode == LocalRoster.KEY_BINDINGS[mode][4]:
+				_pending_fire[team] = true
 
 
 func _step_online(delta: float) -> void:
@@ -131,20 +226,21 @@ func receive_guest_fire() -> void:
 
 
 func record_tank_distance(tank: Node, distance: float) -> void:
-	GameSession.add_match_stat(tank == green, 0, distance)
+	GameSession.add_match_stat(_team_tanks.find(tank), 0, distance)
 
 
 func record_tank_shot(tank: Node) -> void:
-	GameSession.add_match_stat(tank == green, 1, 1.0)
+	GameSession.add_match_stat(_team_tanks.find(tank), 1, 1.0)
 
 
 func record_tank_hit(shooter: Node, damage: int) -> void:
-	GameSession.add_match_stat(shooter == green, 2, 1.0)
-	GameSession.add_match_stat(shooter == green, 3, damage)
+	var team := _team_tanks.find(shooter)
+	GameSession.add_match_stat(team, 2, 1.0)
+	GameSession.add_match_stat(team, 3, damage)
 
 
 func record_wall_bounce(shooter: Node) -> void:
-	GameSession.add_match_stat(shooter == green, 4, 1.0)
+	GameSession.add_match_stat(_team_tanks.find(shooter), 4, 1.0)
 
 
 func _publish_snapshot() -> void:
@@ -243,14 +339,21 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _on_health_changed(remaining: int) -> void:
 	_update_health()
-	if remaining == 0:
+	if remaining != 0:
+		return
+	var survivors := 0
+	for tank in _active_tanks:
+		if tank.health > 0:
+			survivors += 1
+	if survivors <= 1:
 		_finish_round.call_deferred()
 
 
 func _update_health() -> void:
-	hud.set_health(green.health, green.max_health, red.health, red.max_health)
-	if GameSession.series_active:
-		hud.set_score(GameSession.match_score, GameSession.match_round, GameSession.match_rounds)
+	for team in _active_teams:
+		var tank := _team_tanks[team]
+		hud.set_team_status(team, tank.health, tank.max_health, GameSession.match_score[team])
+	hud.set_round(GameSession.match_round, GameSession.match_rounds)
 
 
 func _finish_round() -> void:
@@ -259,19 +362,17 @@ func _finish_round() -> void:
 	_round_finished = true
 	if not GameSession.is_online():
 		set_physics_process(false)
-	green.set_physics_process(false)
-	red.set_physics_process(false)
+	var winner := -1
+	for team in _active_teams:
+		var tank := _team_tanks[team]
+		tank.set_physics_process(false)
+		if tank.health > 0:
+			winner = team
 	get_tree().call_group("projectiles", "queue_free")
 
-	var result: String
-	if green.health == 0 and red.health == 0:
-		result = "本局平局"
-	elif green.health == 0:
-		result = "红方赢得本局"
-	else:
-		result = "绿方赢得本局"
+	var result := "本局平局" if winner == -1 else "%s赢得本局" % LocalRoster.TEAM_NAMES[winner]
 	if GameSession.series_active:
-		result = _record_series_result(result)
+		result = _record_series_result(result, winner)
 	var series_finished := GameSession.series_active and GameSession.match_round == GameSession.match_rounds
 	var online := GameSession.is_online()
 	hud.show_round_result(
@@ -285,21 +386,32 @@ func _finish_round() -> void:
 		set_process(true)
 
 
-func _record_series_result(result: String) -> String:
-	if green.health > 0:
-		GameSession.match_score.x += 1
-	elif red.health > 0:
-		GameSession.match_score.y += 1
+func _record_series_result(result: String, winner: int) -> String:
+	var score := GameSession.match_score
+	match winner:
+		0:
+			score.x += 1
+		1:
+			score.y += 1
+		2:
+			score.z += 1
+		3:
+			score.w += 1
+	if winner >= 0:
+		GameSession.match_score = score
 	_update_health()
 	if GameSession.match_round < GameSession.match_rounds:
 		return result
 
-	var score := GameSession.match_score
-	if score.x > score.y:
-		return "绿方赢得对战"
-	if score.y > score.x:
-		return "红方赢得对战"
-	return "总比分打平"
+	var leader := -1
+	var best := -1
+	for team in _active_teams:
+		if score[team] > best:
+			best = score[team]
+			leader = team
+		elif score[team] == best:
+			leader = -1
+	return "总比分打平" if leader == -1 else "%s赢得对战" % LocalRoster.TEAM_NAMES[leader]
 
 
 func _request_next_round() -> void:

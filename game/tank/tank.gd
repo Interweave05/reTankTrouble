@@ -28,9 +28,27 @@ var _fire_cooldown := 0.0
 var _hit_progress := 1.0
 var _hit_tween: Tween
 var _destruction_progress := 0.0
+var _turn_query := PhysicsShapeQueryParameters2D.new()
 
 @onready var _muzzle: Marker2D = $Muzzle
+@onready var _hull_collider: CollisionShape2D = $CollisionShape2D
 @onready var health := max_health
+
+
+func _ready() -> void:
+	_turn_query.shape = _hull_collider.shape
+	_turn_query.exclude = [get_rid()]
+
+
+func get_turn_clearance() -> float:
+	var hull_shape := _hull_collider.shape as RectangleShape2D
+	return hull_shape.size.length() * 0.5
+
+
+func disable_collision() -> void:
+	collision_layer = 0
+	collision_mask = 0
+	_hull_collider.set_deferred("disabled", true)
 
 
 func take_damage(amount: int) -> void:
@@ -40,6 +58,7 @@ func take_damage(amount: int) -> void:
 	if _hit_tween:
 		_hit_tween.kill()
 	if health == 0:
+		disable_collision()
 		queue_redraw()
 		create_tween().tween_method(_update_destruction, 0.0, 1.0, DESTRUCTION_DURATION)
 	else:
@@ -70,7 +89,12 @@ func _physics_process(delta: float) -> void:
 	if Engine.is_editor_hint() or health == 0:
 		return
 	_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
-	rotation = wrapf(rotation + _steering * max_turn_speed * delta, -PI, PI)
+	var turn := _steering * max_turn_speed * delta
+	if not is_zero_approx(turn):
+		_turn_query.transform = global_transform.rotated_local(turn) * _hull_collider.transform
+		_turn_query.collision_mask = collision_mask
+		if get_world_2d().direct_space_state.intersect_shape(_turn_query, 1).is_empty():
+			rotation = wrapf(rotation + turn, -PI, PI)
 	var position_before_move := position
 	move_and_collide(transform.x * _throttle * max_speed * delta)
 	var distance := position.distance_to(position_before_move)
