@@ -3,6 +3,7 @@ extends Control
 const SETTINGS_PATH := "user://settings.cfg"
 const RESOLUTION_CONFIRM_SECONDS := 10
 const DEFAULT_RESOLUTION := Vector2i(960, 755)
+const MAX_RL_PARALLEL_GAMES := 16
 const WINDOW_RESOLUTIONS := [
 	Vector2i(800, 600), DEFAULT_RESOLUTION, Vector2i(1024, 768),
 	Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1600, 900), Vector2i(1920, 1080),
@@ -23,6 +24,8 @@ const WALLS := [
 
 @onready var home: VBoxContainer = %Home
 @onready var local_setup: VBoxContainer = %LocalSetup
+@onready var rl_setup: VBoxContainer = %RLSetup
+@onready var rl_scroll: ScrollContainer = %RLScroll
 @onready var role_scroll: ScrollContainer = %RoleScroll
 @onready var role_setup: VBoxContainer = %RoleSetup
 @onready var match_health: SpinBox = %MatchHealth
@@ -43,6 +46,7 @@ const WALLS := [
 @onready var settings_status: Label = %SettingsStatus
 @onready var nickname: LineEdit = %Nickname
 @onready var exit_confirm: ConfirmationDialog = %ExitConfirm
+@onready var rl_ammo: Label = %RLAmmo
 
 var _showing_room_rules := false
 var _settings_from_online := false
@@ -50,6 +54,9 @@ var _role_types: Array[OptionButton] = []
 var _role_controls: Array[OptionButton] = []
 var _role_teams: Array[OptionButton] = []
 var _role_seats: Array[Button] = []
+var _rl_role_types: Array[OptionButton] = []
+var _rl_role_controls: Array[OptionButton] = []
+var _rl_role_teams: Array[OptionButton] = []
 @onready var _local_health := GameSession.local_health
 @onready var _local_rounds := GameSession.local_rounds
 @onready var _local_map := 1 if GameSession.local_random_maze else 0
@@ -65,6 +72,8 @@ var _embedded_window := false
 
 
 func _ready() -> void:
+	# 训练加速只能由 RL 会话开启，主菜单始终以正常速度运行。
+	GameSession.reset_runtime_time_scale()
 	get_window().title = $Title.text
 	_embedded_window = _is_embedded_window()
 	get_viewport().size_changed.connect(_fit_resolution_overlay)
@@ -79,13 +88,18 @@ func _ready() -> void:
 	%RoleBack.pressed.connect(_return_home)
 	%StartRoles.pressed.connect(_start_selected_match)
 	%LobbySettings.pressed.connect(_show_room_rules)
+	%RLTraining.pressed.connect(_show_rl_setup)
+	%StartRL.pressed.connect(_start_rl_match)
+	%RLBack.pressed.connect(_return_home)
 	# 与对局内的退出弹窗共用默认主题，覆盖菜单继承的浅色主题。
 	exit_confirm.theme = ThemeDB.get_default_theme()
 	exit_confirm.confirmed.connect(_leave_room)
 	match_map.item_selected.connect(_update_density_option)
+	%RLMap.item_selected.connect(_update_rl_density_option)
 	_local_role_draft = GameSession.local_controls.duplicate()
 	_local_team_draft = GameSession.local_teams.duplicate()
 	_build_role_choices()
+	_build_rl_role_choices()
 	%Online.pressed.connect(func(): _show_panel(lan, %Host))
 	%Options.pressed.connect(_show_settings.bind(false))
 	%EditNickname.pressed.connect(_show_settings.bind(true))
@@ -117,6 +131,7 @@ func _ready() -> void:
 	else:
 		_update_status(GameSession.status)
 		_show_panel(lan, %Host)
+	_start_rl_training_if_requested.call_deferred()
 
 
 func _draw() -> void:
@@ -126,6 +141,87 @@ func _draw() -> void:
 	draw_rect(Rect2(103, 88, 12, 5), Color("#438348"))
 	draw_rect(Rect2(854, 602, 32, 22), Color("#ab3d33"))
 	draw_rect(Rect2(843, 610, 12, 5), Color("#ab3d33"))
+
+
+func _start_rl_training_if_requested() -> void:
+	if not _has_user_arg("--rl-training"):
+		return
+	var controls := PackedInt32Array([0, 0, 0, 0])
+	var rl_slots := _rl_int_list_arg("--rl-slots")
+	if rl_slots.is_empty():
+		rl_slots.append(0)
+	for slot in rl_slots:
+		if slot >= 0 and slot < LocalRoster.TEAM_NAMES.size():
+			controls[slot] = LocalRoster.ControlMode.RL
+	var ai_raw := _rl_string_arg("--rl-ai-slots", "")
+	var ai_slots := _rl_int_list_arg("--rl-ai-slots")
+	if ai_raw.is_empty():
+		for candidate in range(LocalRoster.TEAM_NAMES.size()):
+			if not rl_slots.has(candidate):
+				ai_slots.append(candidate)
+	for slot in ai_slots:
+		if slot >= 0 and slot < LocalRoster.TEAM_NAMES.size() and controls[slot] == 0:
+			controls[slot] = LocalRoster.ControlMode.AI
+	var teams := PackedInt32Array([0, 0, 0, 0])
+	var alliance_raw := _rl_string_arg("--rl-alliances", "")
+	if not alliance_raw.is_empty():
+		var alliances := _rl_int_list_arg("--rl-alliances")
+		for slot in range(mini(alliances.size(), teams.size())):
+			teams[slot] = clampi(alliances[slot], 0, LocalRoster.ALLIANCE_NAMES.size() - 1)
+	else:
+		for slot in ai_slots:
+			if slot >= 0 and slot < teams.size():
+				teams[slot] = 1
+	if LocalRoster.team_selection_error(controls, teams) != "":
+		push_warning("强化学习训练启动参数无效：%s" % LocalRoster.team_selection_error(controls, teams))
+		return
+	GameSession.start_local(
+		clampi(_rl_int_arg("--rl-health", 3), 1, 10),
+		1,
+		_rl_bool_arg("--rl-random-maze", true),
+		clampi(_rl_int_arg("--rl-density", 1), 0, 2),
+		_rl_bool_arg("--rl-team-damage", true),
+		controls, teams, true,
+		clampf(_rl_float_arg("--rl-speed", 1.0), 1.0, GameSession.MAX_RL_TIME_SCALE),
+		clampi(_rl_int_arg("--rl-parallel-games", 1), 1, MAX_RL_PARALLEL_GAMES),
+	)
+
+func _has_user_arg(name: String) -> bool:
+	return OS.get_cmdline_user_args().has(name)
+
+
+func _rl_string_arg(name: String, fallback: String) -> String:
+	var prefix := name + "="
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with(prefix):
+			return argument.substr(prefix.length())
+	return fallback
+
+
+func _rl_int_arg(name: String, fallback: int) -> int:
+	var raw := _rl_string_arg(name, "")
+	return int(raw) if raw.is_valid_int() else fallback
+
+
+func _rl_float_arg(name: String, fallback: float) -> float:
+	var raw := _rl_string_arg(name, "")
+	return raw.to_float() if raw.is_valid_float() else fallback
+
+
+func _rl_bool_arg(name: String, fallback: bool) -> bool:
+	var raw := _rl_string_arg(name, "").to_lower()
+	if raw.is_empty():
+		return fallback
+	return raw in ["1", "true", "yes", "on"]
+
+
+func _rl_int_list_arg(name: String) -> Array[int]:
+	var result: Array[int] = []
+	for part in _rl_string_arg(name, "").split(",", false):
+		var value := part.strip_edges()
+		if value.is_valid_int():
+			result.append(int(value))
+	return result
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -143,11 +239,15 @@ func _show_panel(panel: Control, focus: Control) -> void:
 		_room_search.stop()
 	home.visible = panel == home
 	local_setup.visible = panel == local_setup
+	rl_scroll.visible = panel == rl_setup
+	rl_setup.visible = panel == rl_setup
 	role_scroll.visible = panel == role_setup
 	role_setup.visible = panel == role_setup
 	lan.visible = panel == lan
 	join_setup.visible = panel == join_setup
 	settings.visible = panel == settings
+	%RLTraining.visible = panel == home
+	$Title.visible = panel != rl_setup
 	focus.grab_focus()
 
 
@@ -169,6 +269,9 @@ func _return_home() -> void:
 		else:
 			_show_local_setup()
 		return
+	if rl_setup.visible:
+		_show_panel(home, %RLTraining)
+		return
 	if join_setup.visible:
 		GameSession.close_room()
 		_show_panel(lan, %Join)
@@ -181,6 +284,23 @@ func _return_home() -> void:
 func _show_settings(from_online: bool) -> void:
 	_settings_from_online = from_online
 	_show_panel(settings, nickname)
+
+
+func _show_rl_setup() -> void:
+	GameSession.reset_runtime_time_scale()
+	rl_ammo.text = "%d 发/车/局" % GameSession.RL_AMMO_PER_TANK
+	%RLHealth.value = GameSession.rl_health
+	%RLMap.select(1 if GameSession.rl_random_maze else 0)
+	%RLDensity.select(GameSession.rl_map_density)
+	%RLTeamDamage.set_pressed_no_signal(GameSession.rl_team_damage)
+	%RLSpeed.select(maxi(0, %RLSpeed.get_item_index(roundi(GameSession.rl_time_scale))))
+	%RLParallelGames.select(maxi(0, %RLParallelGames.get_item_index(GameSession.rl_parallel_games)))
+	_update_rl_density_option(%RLMap.selected)
+	for row in range(_rl_role_types.size()):
+		var slot: int = LocalRoster.DISPLAY_ORDER[row]
+		_set_rl_role_card(row, GameSession.rl_controls[slot], GameSession.rl_teams[slot])
+	_update_rl_role_choices()
+	_show_panel(rl_setup, _rl_role_types[0])
 
 
 func _create_room() -> void:
@@ -254,6 +374,7 @@ func _start_match() -> void:
 	_local_density = match_density.selected
 	_local_team_damage = match_team_damage.button_pressed
 	%RoleSetupTitle.text = "选择角色与队伍"
+	_configure_role_type_options()
 	%StartRoles.text = "开始对战"
 	%StartRoles.show()
 	%LobbySettings.hide()
@@ -294,9 +415,7 @@ func _build_role_choices() -> void:
 		var role := OptionButton.new()
 		role.custom_minimum_size = Vector2(0, 36)
 		role.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		role.add_item("空位")
-		role.add_item("AI")
-		role.add_item("玩家")
+		_populate_role_type_options(role)
 		card.add_child(role)
 		_role_types.append(role)
 
@@ -333,10 +452,175 @@ func _build_role_choices() -> void:
 		controls.item_selected.connect(_role_changed.bind(row))
 
 
-func _role_type_changed(role: int, row: int) -> void:
+func _build_rl_role_choices() -> void:
+	for team in LocalRoster.DISPLAY_ORDER:
+		var card := VBoxContainer.new()
+		card.custom_minimum_size = Vector2(142, 0)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_constant_override("separation", 4)
+		%RLRoles.add_child(card)
+
+		var portrait := TankPortrait.new()
+		portrait.hull_color = LocalRoster.HULL_COLORS[team]
+		portrait.custom_minimum_size = Vector2(112, 48)
+		portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(portrait)
+
+		var name_label := Label.new()
+		name_label.text = LocalRoster.TEAM_NAMES[team]
+		name_label.custom_minimum_size.y = 22.0
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_label.add_theme_color_override("font_color", LocalRoster.TEXT_COLORS[team])
+		card.add_child(name_label)
+
+		var role := OptionButton.new()
+		role.custom_minimum_size = Vector2(0, 34)
+		role.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		role.add_item("空位", LocalRoster.ControlMode.EMPTY)
+		role.add_item("内置 AI", LocalRoster.ControlMode.AI)
+		role.add_item("强化学习", LocalRoster.ControlMode.RL)
+		role.add_item("玩家", LocalRoster.ControlMode.WASD)
+		card.add_child(role)
+		_rl_role_types.append(role)
+
+		var controls := OptionButton.new()
+		controls.custom_minimum_size = Vector2(0, 34)
+		controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for mode in LocalRoster.PLAYER_MODES:
+			controls.add_item(LocalRoster.CONTROL_NAMES[mode], mode)
+		card.add_child(controls)
+		_rl_role_controls.append(controls)
+
+		var alliance := OptionButton.new()
+		alliance.custom_minimum_size = Vector2(0, 34)
+		alliance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for alliance_index in range(LocalRoster.ALLIANCE_NAMES.size()):
+			alliance.add_item(LocalRoster.ALLIANCE_NAMES[alliance_index], alliance_index)
+		alliance.tooltip_text = "所属队伍"
+		card.add_child(alliance)
+		_rl_role_teams.append(alliance)
+
+		var row := _rl_role_types.size() - 1
+		role.item_selected.connect(_rl_role_changed.bind(row))
+		controls.item_selected.connect(_rl_option_changed)
+		alliance.item_selected.connect(_rl_option_changed)
+
+
+func _set_rl_role_card(row: int, mode: int, alliance: int) -> void:
+	var slot: int = LocalRoster.DISPLAY_ORDER[row]
+	_rl_role_types[row].select(maxi(0, _rl_role_types[row].get_item_index(mode)))
+	var player_mode: int = mode
+	if not LocalRoster.is_human_mode(mode):
+		player_mode = LocalRoster.PREFERRED_CONTROLS[slot]
+	_rl_role_controls[row].select(maxi(0, _rl_role_controls[row].get_item_index(player_mode)))
+	_rl_role_teams[row].select(maxi(0, _rl_role_teams[row].get_item_index(alliance)))
+	_refresh_rl_role_card(row)
+
+
+func _rl_role_changed(_index: int, row: int) -> void:
+	_refresh_rl_role_card(row)
+
+
+func _rl_option_changed(_index: int) -> void:
+	_update_rl_role_choices()
+
+
+func _refresh_rl_role_card(row: int) -> void:
+	var mode := _rl_role_types[row].get_selected_id()
+	_rl_role_controls[row].visible = LocalRoster.is_human_mode(mode)
+	_rl_role_controls[row].disabled = not LocalRoster.is_human_mode(mode)
+	_rl_role_teams[row].visible = mode != LocalRoster.ControlMode.EMPTY
+	_update_rl_role_choices()
+
+
+func _rl_selected_controls() -> PackedInt32Array:
+	var controls := PackedInt32Array([0, 0, 0, 0])
+	for row in range(_rl_role_types.size()):
+		var slot: int = LocalRoster.DISPLAY_ORDER[row]
+		var mode := _rl_role_types[row].get_selected_id()
+		controls[slot] = _rl_role_controls[row].get_selected_id() if LocalRoster.is_human_mode(mode) else mode
+	return controls
+
+
+func _rl_selected_teams() -> PackedInt32Array:
+	var teams := PackedInt32Array([0, 1, 2, 3])
+	for row in range(_rl_role_teams.size()):
+		var slot: int = LocalRoster.DISPLAY_ORDER[row]
+		teams[slot] = _rl_role_teams[row].get_selected_id()
+	return teams
+
+
+func _update_rl_density_option(map_index: int) -> void:
+	%RLDensity.disabled = map_index == 0
+
+
+func _update_rl_role_choices() -> void:
+	var controls := _rl_selected_controls()
+	var teams := _rl_selected_teams()
+	var rl_count := 0
+	for mode in controls:
+		if mode == LocalRoster.ControlMode.RL:
+			rl_count += 1
+	var message := ""
+	if rl_count == 0:
+		message = "至少将一个角色设为强化学习。"
+	else:
+		message = LocalRoster.team_selection_error(controls, teams)
+	%RLStatus.text = message
+	%StartRL.disabled = not message.is_empty()
+
+
+func _start_rl_match() -> void:
+	%RLHealth.apply()
+	var controls := _rl_selected_controls()
+	var teams := _rl_selected_teams()
+	if not controls.has(LocalRoster.ControlMode.RL):
+		_update_rl_role_choices()
+		return
+	GameSession.rl_health = int(%RLHealth.value)
+	GameSession.rl_random_maze = %RLMap.selected == 1
+	GameSession.rl_map_density = %RLDensity.selected
+	GameSession.rl_team_damage = %RLTeamDamage.button_pressed
+	GameSession.rl_time_scale = clampf(float(%RLSpeed.get_selected_id()), 1.0, GameSession.MAX_RL_TIME_SCALE)
+	GameSession.rl_parallel_games = clampi(%RLParallelGames.get_selected_id(), 1, MAX_RL_PARALLEL_GAMES)
+	GameSession.rl_controls = controls.duplicate()
+	GameSession.rl_teams = teams.duplicate()
+	GameSession.start_local(
+		GameSession.rl_health,
+		1,
+		GameSession.rl_random_maze,
+		GameSession.rl_map_density,
+		GameSession.rl_team_damage,
+		controls,
+		teams,
+		true,
+		GameSession.rl_time_scale,
+		GameSession.rl_parallel_games,
+	)
+
+
+func _populate_role_type_options(role: OptionButton) -> void:
+	role.clear()
+	role.add_item("空位", LocalRoster.ControlMode.EMPTY)
+	role.add_item("AI", LocalRoster.ControlMode.AI)
+	role.add_item("玩家", LocalRoster.ControlMode.WASD)
+	role.add_item("外部 AI", LocalRoster.ControlMode.EXTERNAL)
+
+
+func _configure_role_type_options() -> void:
+	for role in _role_types:
+		var selected := role.get_selected_id()
+		_populate_role_type_options(role)
+		var selected_index := role.get_item_index(selected)
+		role.select(maxi(0, selected_index))
+
+
+func _role_type_changed(_selected_index: int, row: int) -> void:
+	var role := _role_types[row].get_selected_id()
 	if GameSession.in_lobby:
 		var slot: int = LocalRoster.DISPLAY_ORDER[row]
-		var mode := _role_controls[row].get_selected_id() if role == LocalRoster.ControlMode.WASD else role
+		var mode := _role_controls[row].get_selected_id() if LocalRoster.is_human_mode(role) else role
 		GameSession.set_lobby_role(slot, mode)
 	else:
 		_role_changed(role, row)
@@ -352,12 +636,13 @@ func _role_team_changed(alliance: int, row: int) -> void:
 
 func _set_role_card(row: int, mode: int, team: int) -> void:
 	var slot: int = LocalRoster.DISPLAY_ORDER[row]
-	_role_types[row].select(mini(mode, LocalRoster.ControlMode.WASD))
+	var role_index := _role_types[row].get_item_index(mode)
+	_role_types[row].select(maxi(0, role_index))
 	var player_mode := mode
-	if mode < LocalRoster.ControlMode.WASD:
+	if not LocalRoster.is_human_mode(mode):
 		player_mode = LocalRoster.ControlMode.WASD if GameSession.in_lobby else LocalRoster.PREFERRED_CONTROLS[slot]
-	_role_controls[row].select(_role_controls[row].get_item_index(player_mode))
-	_role_teams[row].select(_role_teams[row].get_item_index(team))
+	_role_controls[row].select(maxi(0, _role_controls[row].get_item_index(player_mode)))
+	_role_teams[row].select(maxi(0, _role_teams[row].get_item_index(team)))
 
 
 func _role_changed(_index: int, row: int) -> void:
@@ -371,12 +656,16 @@ func _role_changed(_index: int, row: int) -> void:
 
 func _choose_lobby_seat(row: int) -> void:
 	var slot: int = LocalRoster.DISPLAY_ORDER[row]
-	GameSession.choose_lobby_seat(slot, _role_teams[row].get_selected_id(), _role_controls[row].get_selected_id())
+	var mode := _role_controls[row].get_selected_id()
+	if not LocalRoster.is_human_mode(mode):
+		return
+	GameSession.choose_lobby_seat(slot, _role_teams[row].get_selected_id(), mode)
 
 
 func _show_lobby() -> void:
 	var host := multiplayer.is_server()
 	%RoleSetupTitle.text = "远程联机房间"
+	_configure_role_type_options()
 	%RoleBack.text = "离开房间"
 	%LobbySettings.show()
 	var counts := LocalRoster.team_sizes(GameSession.lobby_participants(), GameSession.match_teams)
@@ -395,10 +684,10 @@ func _show_lobby() -> void:
 		_role_types[row].visible = host
 		_role_types[row].disabled = owner != 0
 		seat.show()
-		seat.disabled = mode < LocalRoster.ControlMode.WASD or owner != 0
+		seat.disabled = not LocalRoster.is_human_mode(mode) or owner != 0
 		if owner != 0:
 			seat.text = GameSession.match_nicknames[slot] + ("（你）" if mine else "")
-		elif mode >= LocalRoster.ControlMode.WASD:
+		elif LocalRoster.is_human_mode(mode):
 			seat.text = "选择这辆车"
 		else:
 			seat.text = LocalRoster.CONTROL_NAMES[mode]
@@ -406,7 +695,7 @@ func _show_lobby() -> void:
 		_role_teams[row].disabled = not (mine or (host and owner == 0))
 		_role_teams[row].visible = mode != LocalRoster.ControlMode.EMPTY
 		_role_controls[row].disabled = not mine
-		_role_controls[row].visible = mode >= LocalRoster.ControlMode.WASD
+		_role_controls[row].visible = LocalRoster.is_human_mode(mode)
 		_role_controls[row].tooltip_text = LocalRoster.CONTROL_GUIDES[mode]
 	%StartRoles.visible = host
 	%StartRoles.text = "开始对战"
@@ -427,8 +716,8 @@ func _selected_roles() -> PackedInt32Array:
 	var controls := PackedInt32Array([0, 0, 0, 0])
 	for row in range(_role_types.size()):
 		var team: int = LocalRoster.DISPLAY_ORDER[row]
-		var role := _role_types[row].selected
-		controls[team] = _role_controls[row].get_selected_id() if role == 2 else role
+		var role := _role_types[row].get_selected_id()
+		controls[team] = _role_controls[row].get_selected_id() if LocalRoster.is_human_mode(role) else role
 	return controls
 
 
@@ -442,12 +731,13 @@ func _selected_teams() -> PackedInt32Array:
 
 func _update_role_choices() -> void:
 	for team in range(_role_types.size()):
+		var role := _role_types[team].get_selected_id()
 		var controls := _role_controls[team]
-		controls.show()
-		controls.disabled = _role_types[team].selected != 2
+		controls.visible = LocalRoster.is_human_mode(role)
+		controls.disabled = not LocalRoster.is_human_mode(role)
 		controls.tooltip_text = LocalRoster.CONTROL_GUIDES[controls.get_selected_id()]
 		_role_teams[team].show()
-		_role_teams[team].disabled = _role_types[team].selected == 0
+		_role_teams[team].disabled = role == LocalRoster.ControlMode.EMPTY
 	var message := LocalRoster.team_selection_error(_selected_roles(), _selected_teams())
 	%RoleStatus.text = message
 	%StartRoles.disabled = not message.is_empty()

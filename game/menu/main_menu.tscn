@@ -166,6 +166,219 @@ layout_mode = 2
 custom_minimum_size = Vector2(0, 52)
 text = "退出游戏"
 
+[node name="RLTraining" type="Button" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -210.0
+offset_top = -94.0
+offset_right = -28.0
+offset_bottom = -42.0
+grow_horizontal = 0
+grow_vertical = 0
+text = "强化学习"
+tooltip_text = "进入独立的强化学习训练配置"
+
+[node name="RLScroll" type="ScrollContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 72.0
+offset_top = 104.0
+offset_right = -72.0
+offset_bottom = -28.0
+grow_horizontal = 2
+grow_vertical = 2
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="RLSetup" type="VBoxContainer" parent="RLScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="RLSetupTitle" type="Label" parent="RLScroll/RLSetup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 25
+text = "强化学习训练"
+horizontal_alignment = 1
+
+[node name="RLDescription" type="Label" parent="RLScroll/RLSetup"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "训练程序连接本机 TCP 27045 后接管强化学习席位。当前窗口显示一局，其余并行对局由训练脚本在后台启动。"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="RLRoles" type="HBoxContainer" parent="RLScroll/RLSetup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="RLRules" type="GridContainer" parent="RLScroll/RLSetup"]
+layout_mode = 2
+theme_override_constants/h_separation = 14
+theme_override_constants/v_separation = 8
+columns = 4
+
+[node name="RLHealthLabel" type="Label" parent="RLScroll/RLSetup/RLRules"]
+layout_mode = 2
+text = "坦克血量"
+
+[node name="RLHealth" type="SpinBox" parent="RLScroll/RLSetup/RLRules"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 1.0
+max_value = 10.0
+value = 3.0
+
+[node name="RLMapLabel" type="Label" parent="RLScroll/RLSetup/RLRules"]
+layout_mode = 2
+text = "地图"
+
+[node name="RLMap" type="OptionButton" parent="RLScroll/RLSetup/RLRules"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+selected = 1
+item_count = 2
+popup/item_0/text = "经典地图"
+popup/item_0/id = 0
+popup/item_1/text = "每局随机迷宫"
+popup/item_1/id = 1
+
+[node name="RLDensityLabel" type="Label" parent="RLScroll/RLSetup/RLRules"]
+layout_mode = 2
+text = "地图密度"
+
+[node name="RLDensity" type="OptionButton" parent="RLScroll/RLSetup/RLRules"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+selected = 1
+item_count = 3
+popup/item_0/text = "稀疏"
+popup/item_0/id = 0
+popup/item_1/text = "标准"
+popup/item_1/id = 1
+popup/item_2/text = "密集"
+popup/item_2/id = 2
+
+[node name="RLTeamDamageLabel" type="Label" parent="RLScroll/RLSetup/RLRules"]
+layout_mode = 2
+text = "队友伤害"
+
+[node name="RLTeamDamage" type="CheckButton" parent="RLScroll/RLSetup/RLRules"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+button_pressed = true
+theme_override_icons/checked = ExtResource("2_switch_on")
+theme_override_icons/unchecked = ExtResource("3_switch_off")
+text = "允许伤害队友"
+tooltip_text = "开启后，弹丸可以伤害同队坦克。反弹弹丸始终可以伤害开火者。"
+
+[node name="RLSpeedLabel" type="Label" parent="RLScroll/RLSetup/RLRules"]
+layout_mode = 2
+text = "训练速度"
+
+[node name="RLSpeed" type="OptionButton" parent="RLScroll/RLSetup/RLRules"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+selected = 0
+item_count = 7
+popup/item_0/text = "1×"
+popup/item_0/id = 1
+popup/item_1/text = "2×"
+popup/item_1/id = 2
+popup/item_2/text = "4×"
+popup/item_2/id = 4
+popup/item_3/text = "8×"
+popup/item_3/id = 8
+popup/item_4/text = "16×"
+popup/item_4/id = 16
+popup/item_5/text = "32×"
+popup/item_5/id = 32
+popup/item_6/text = "64×"
+popup/item_6/id = 64
+
+[node name="RLParallelGamesLabel" type="Label" parent="RLScroll/RLSetup/RLRules"]
+layout_mode = 2
+text = "并行对局数"
+
+[node name="RLParallelGames" type="OptionButton" parent="RLScroll/RLSetup/RLRules"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+selected = 0
+item_count = 5
+popup/item_0/text = "1 局"
+popup/item_0/id = 1
+popup/item_1/text = "2 局"
+popup/item_1/id = 2
+popup/item_2/text = "4 局"
+popup/item_2/id = 4
+popup/item_3/text = "8 局"
+popup/item_3/id = 8
+popup/item_4/text = "16 局"
+popup/item_4/id = 16
+
+[node name="RLAmmoLabel" type="Label" parent="RLScroll/RLSetup/RLRules"]
+layout_mode = 2
+text = "坦克备弹"
+
+[node name="RLAmmo" type="Label" parent="RLScroll/RLSetup/RLRules"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "10 发/车/局"
+tooltip_text = "每辆坦克每局各有 10 发备弹，成功开火消耗 1 发，下一局补满。"
+
+[node name="RLEndpoint" type="Label" parent="RLScroll/RLSetup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "默认训练接口：127.0.0.1:27045"
+horizontal_alignment = 1
+
+[node name="RLStatus" type="Label" parent="RLScroll/RLSetup"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.61, 0.21, 0.16, 1)
+theme_override_font_sizes/font_size = 15
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="StartRL" type="Button" parent="RLScroll/RLSetup"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+text = "启动训练对局"
+
+[node name="RLBack" type="Button" parent="RLScroll/RLSetup"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+text = "返回主菜单"
+
 [node name="LocalSetup" type="VBoxContainer" parent="."]
 unique_name_in_owner = true
 visible = false

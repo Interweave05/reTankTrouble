@@ -67,8 +67,9 @@ func step(delta: float, opponents: Array) -> void:
 		if absf(aim_error) <= AIM_TOLERANCE and _shot_wait == 0.0:
 			var heading := _tank.global_transform.x.normalized()
 			if _has_clear_shot(origin + heading * offset.length()):
-				_tank.try_fire()
-				_shot_wait = SHOT_INTERVAL
+				var arena := _tank.get_parent()
+				if arena.has_method("request_tank_fire") and bool(arena.call("request_tank_fire", _tank)):
+					_shot_wait = SHOT_INTERVAL
 		return
 
 	_follow_path()

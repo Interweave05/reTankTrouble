@@ -1,6 +1,6 @@
 extends RefCounted
 
-enum ControlMode { EMPTY, AI, WASD, ARROWS, MOUSE, IJKL }
+enum ControlMode { EMPTY, AI, WASD, ARROWS, MOUSE, IJKL, EXTERNAL, RL }
 
 const TEAM_NAMES := ["绿方", "红方", "黄方", "蓝方"]
 const ALLIANCE_NAMES := ["A队", "B队", "C队", "D队"]
@@ -12,12 +12,14 @@ const DEFAULT_CONTROLS := [ControlMode.WASD, ControlMode.AI, ControlMode.EMPTY, 
 const DEFAULT_REMOTE_CONTROLS := [ControlMode.WASD, ControlMode.WASD, ControlMode.WASD, ControlMode.WASD]
 const PREFERRED_CONTROLS := [ControlMode.WASD, ControlMode.ARROWS, ControlMode.MOUSE, ControlMode.IJKL]
 const PLAYER_MODES := [ControlMode.WASD, ControlMode.ARROWS, ControlMode.MOUSE, ControlMode.IJKL]
-const CONTROL_NAMES := ["空位", "AI", "WASD + 空格", "方向键 + 回车", "鼠标跟随", "IJKL + O"]
+const CONTROL_NAMES := ["空位", "AI", "WASD + 空格", "方向键 + 回车", "鼠标跟随", "IJKL + O", "外部 AI", "强化学习"]
 const CONTROL_GUIDES := [
 	"", "电脑控制", "W/S 前进和后退，A/D 转向，空格开火。",
 	"↑/↓ 前进和后退，←/→ 转向，回车开火。",
 	"按住左键让坦克朝鼠标方向转向并前进，同时按 S 倒退，右键开火。",
 	"I/K 前进和后退，J/L 转向，O 开火。",
+	"通过本地 WebSocket 接口接入外部程序控制。",
+	"通过仅限本机的原始 TCP 接口接收完整状态并进行强化学习训练。",
 ]
 const KEY_BINDINGS := {
 	ControlMode.WASD: [KEY_W, KEY_S, KEY_A, KEY_D, KEY_SPACE],
@@ -33,7 +35,7 @@ static func default_teams() -> PackedInt32Array:
 static func player_count(controls: PackedInt32Array) -> int:
 	var count := 0
 	for mode in controls:
-		if mode >= ControlMode.WASD and mode <= ControlMode.IJKL:
+		if is_player_mode(mode):
 			count += 1
 	return count
 
@@ -42,6 +44,8 @@ static func team_selection_error(
 	controls: PackedInt32Array, teams: PackedInt32Array, remote := false,
 ) -> String:
 	var message := selection_error(controls, remote)
+	if remote and controls.has(ControlMode.RL):
+		return "强化学习只支持本地游戏。"
 	if not message.is_empty():
 		return message
 	if remote and player_count(controls) == 0:
@@ -77,9 +81,17 @@ static func selection_error(controls: PackedInt32Array, remote := false) -> Stri
 		if mode < ControlMode.AI or mode >= CONTROL_NAMES.size():
 			return "请选择有效的操作方式。"
 		players += 1
-		if remote or mode == ControlMode.AI:
+		if remote or mode == ControlMode.AI or mode == ControlMode.EXTERNAL or mode == ControlMode.RL:
 			continue
 		if used_controls.has(mode):
 			return "玩家的操作方式重复，请为每位玩家选择不同操作。"
 		used_controls.append(mode)
 	return "至少需要两个参赛角色。" if players < 2 else ""
+
+
+static func is_player_mode(mode: int) -> bool:
+	return PLAYER_MODES.has(mode) or mode == ControlMode.EXTERNAL or mode == ControlMode.RL
+
+
+static func is_human_mode(mode: int) -> bool:
+	return PLAYER_MODES.has(mode)

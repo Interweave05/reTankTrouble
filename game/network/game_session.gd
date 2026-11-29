@@ -10,10 +10,17 @@ const ARENA_PATH := "res://arena/arena.tscn"
 const MENU_PATH := "res://menu/main_menu.tscn"
 const DEFAULT_MAP_DENSITY := 1
 const DEFAULT_TEAM_DAMAGE := false
+const MAX_RL_TIME_SCALE := 64.0
+const RL_STEP_TICKS := 4
+const MAX_RL_PARALLEL_GAMES := 16
+const RL_AMMO_PER_TANK := 10
+const MAX_RL_TARGET_ROUNDS := 2147483647
 const MATCH_STATS_PER_TEAM := 5
 const MATCH_STATS_SIZE := MATCH_STATS_PER_TEAM * MAX_SLOTS
 const LanDiscovery := preload("res://network/lan_discovery.gd")
 const LocalRoster := preload("res://arena/local_roster.gd")
+const ExternalAgentServer := preload("res://network/external_agent_server.gd")
+const RLTrainingServer := preload("res://network/rl_training_server.gd")
 
 var arena: Node
 var epoch := 0
@@ -34,6 +41,18 @@ var local_rounds := 3
 var local_random_maze := true
 var local_map_density := DEFAULT_MAP_DENSITY
 var local_team_damage := DEFAULT_TEAM_DAMAGE
+var local_rl_training := false
+var local_rl_speed := 1.0
+var rl_health := 3
+var rl_random_maze := true
+var rl_map_density := DEFAULT_MAP_DENSITY
+var rl_team_damage := true
+var rl_controls := PackedInt32Array()
+var rl_teams := PackedInt32Array([0, 1, 2, 3])
+var rl_time_scale := 1.0
+var rl_parallel_games := 1
+var rl_training_round := 1
+var rl_target_rounds := 0
 var match_controls := PackedInt32Array(LocalRoster.DEFAULT_CONTROLS)
 var match_teams := PackedInt32Array([0, 1, 2, 3])
 var match_nicknames := PackedStringArray(["玩家", "", "", ""])
@@ -51,9 +70,15 @@ var peer_ready: Dictionary[int, bool] = {}
 var _peer: ENetMultiplayerPeer
 var _connect_timer: Timer
 var _room_advertiser := LanDiscovery.new()
+var external_agent_server: Node
+var rl_training_server: Node
+var _base_physics_ticks_per_second := 60
+var _base_max_physics_steps_per_frame := 8
 
 
 func _ready() -> void:
+	_base_physics_ticks_per_second = Engine.physics_ticks_per_second
+	_base_max_physics_steps_per_frame = Engine.max_physics_steps_per_frame
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_connection_failed)
@@ -64,6 +89,16 @@ func _ready() -> void:
 	_connect_timer.timeout.connect(_connection_failed)
 	add_child(_connect_timer)
 	add_child(_room_advertiser)
+	if not OS.get_cmdline_user_args().has("--rl-training"):
+		external_agent_server = ExternalAgentServer.new()
+		add_child(external_agent_server)
+	rl_controls = PackedInt32Array([
+		LocalRoster.ControlMode.RL,
+		LocalRoster.ControlMode.AI,
+		LocalRoster.ControlMode.AI,
+		LocalRoster.ControlMode.AI,
+	])
+	reset_runtime_time_scale()
 	_reset_match_stats()
 
 
@@ -74,25 +109,45 @@ func is_online() -> bool:
 func start_local(
 	health: int, rounds: int, random_maze: bool,
 	map_density: int, team_damage: bool, controls: PackedInt32Array,
-	teams: PackedInt32Array,
+	teams: PackedInt32Array, training: bool = false, time_scale: float = 1.0,
+	parallel_games: int = 1,
 ) -> void:
 	if LocalRoster.team_selection_error(controls, teams) != "":
 		return
 	close_room()
-	local_controls = controls.duplicate()
-	local_teams = teams.duplicate()
 	_set_match_rules(health, rounds, random_maze, map_density, team_damage)
-	local_health = match_health
-	local_rounds = match_rounds
-	local_random_maze = match_random_maze
-	local_map_density = match_map_density
-	local_team_damage = match_team_damage
+	local_rl_training = training and controls.has(LocalRoster.ControlMode.RL)
+	if local_rl_training:
+		# RL 配置独立保存，避免覆盖普通本地游戏的角色与规则草稿。
+		local_rl_speed = clampf(time_scale, 1.0, MAX_RL_TIME_SCALE)
+		rl_parallel_games = clampi(parallel_games, 1, MAX_RL_PARALLEL_GAMES)
+		rl_health = match_health
+		rl_random_maze = match_random_maze
+		rl_map_density = match_map_density
+		rl_team_damage = match_team_damage
+		rl_controls = controls.duplicate()
+		rl_teams = teams.duplicate()
+		rl_time_scale = local_rl_speed
+		rl_training_round = 1
+		rl_target_rounds = 0
+		_ensure_rl_training_server()
+	else:
+		local_rl_speed = 1.0
+		local_controls = controls.duplicate()
+		local_teams = teams.duplicate()
+		local_health = match_health
+		local_rounds = match_rounds
+		local_random_maze = match_random_maze
+		local_map_density = match_map_density
+		local_team_damage = match_team_damage
 	_reset_series()
 	_open_arena()
 
 
 func next_round() -> void:
 	if not is_online() or multiplayer.is_server():
+		if local_rl_training:
+			rl_training_round = mini(rl_training_round + 1, MAX_RL_TARGET_ROUNDS)
 		if match_round == match_rounds:
 			match_round = 1
 			match_score = Vector4i.ZERO
@@ -105,6 +160,13 @@ func next_round() -> void:
 			_reset_round_votes()
 			_send_round_to_peers()
 		get_tree().reload_current_scene()
+
+
+func set_rl_training_target(target_rounds: int) -> bool:
+	if not local_rl_training or is_online() or target_rounds < 0 or target_rounds > MAX_RL_TARGET_ROUNDS:
+		return false
+	rl_target_rounds = target_rounds
+	return true
 
 
 func host() -> Error:
@@ -225,6 +287,13 @@ func _parse_port(value: String) -> int:
 func close_room(message := "") -> void:
 	_connect_timer.stop()
 	_room_advertiser.stop()
+	if is_instance_valid(external_agent_server) and is_instance_valid(arena):
+		external_agent_server.detach_arena(arena)
+	if is_instance_valid(rl_training_server) and is_instance_valid(arena):
+		rl_training_server.detach_arena(arena)
+	if is_instance_valid(rl_training_server):
+		rl_training_server.queue_free()
+	rl_training_server = null
 	if _peer != null:
 		var peer := _peer
 		_peer = null
@@ -232,6 +301,11 @@ func close_room(message := "") -> void:
 		peer.close()
 	epoch = 0
 	series_active = false
+	local_rl_training = false
+	local_rl_speed = 1.0
+	rl_training_round = 1
+	rl_target_rounds = 0
+	reset_runtime_time_scale()
 	in_lobby = false
 	lobby_owners.fill(0)
 	room_discoverable = false
@@ -317,13 +391,41 @@ func _send_round(peer_id: int) -> void:
 func _open_arena() -> void:
 	_connect_timer.stop()
 	_set_status("")
+	apply_runtime_time_scale()
 	get_tree().change_scene_to_file(ARENA_PATH)
+
+
+func apply_runtime_time_scale() -> void:
+	var accelerated := local_rl_training and not is_online()
+	var time_scale := local_rl_speed if accelerated else 1.0
+	Engine.time_scale = time_scale
+	Engine.physics_ticks_per_second = roundi(_base_physics_ticks_per_second * time_scale)
+	Engine.max_physics_steps_per_frame = (
+		maxi(_base_max_physics_steps_per_frame, ceili(_base_max_physics_steps_per_frame * time_scale))
+		if accelerated else _base_max_physics_steps_per_frame
+	)
+
+
+func rl_physics_delta() -> float:
+	return 1.0 / _base_physics_ticks_per_second
+
+
+func reset_runtime_time_scale() -> void:
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = _base_physics_ticks_per_second
+	Engine.max_physics_steps_per_frame = _base_max_physics_steps_per_frame
+
+
+func _ensure_rl_training_server() -> void:
+	if is_instance_valid(rl_training_server):
+		return
+	rl_training_server = RLTrainingServer.new()
+	add_child(rl_training_server)
 
 
 func _find_open_player_slot() -> int:
 	for index in range(MAX_SLOTS):
-		if match_controls[index] >= LocalRoster.ControlMode.WASD \
-				and match_controls[index] <= LocalRoster.ControlMode.IJKL \
+		if LocalRoster.is_human_mode(match_controls[index]) \
 				and not slot_to_peer.has(index):
 			return index
 	return -1
@@ -363,7 +465,10 @@ func set_lobby_role(slot: int, mode: int) -> void:
 		return
 	if slot_to_peer.has(slot):
 		return
+	if mode == LocalRoster.ControlMode.RL:
+		return
 	if mode != LocalRoster.ControlMode.EMPTY and mode != LocalRoster.ControlMode.AI \
+			and mode != LocalRoster.ControlMode.EXTERNAL \
 			and not LocalRoster.PLAYER_MODES.has(mode):
 		return
 	match_controls[slot] = mode
@@ -385,7 +490,7 @@ func lobby_start_error() -> String:
 func lobby_participants() -> PackedInt32Array:
 	var controls := match_controls.duplicate()
 	for slot in range(MAX_SLOTS):
-		if controls[slot] >= LocalRoster.ControlMode.WASD and lobby_owners[slot] == 0:
+		if LocalRoster.is_human_mode(controls[slot]) and lobby_owners[slot] == 0:
 			controls[slot] = LocalRoster.ControlMode.EMPTY
 	return controls
 
@@ -397,7 +502,12 @@ func start_online_match() -> void:
 	for slot in range(MAX_SLOTS):
 		if match_controls[slot] == LocalRoster.ControlMode.AI:
 			match_nicknames[slot] = "AI"
+		elif match_controls[slot] == LocalRoster.ControlMode.EXTERNAL:
+			match_nicknames[slot] = "外部 AI"
 	in_lobby = false
+	local_rl_training = false
+	local_rl_speed = 1.0
+	reset_runtime_time_scale()
 	_reset_series()
 	_room_advertiser.stop()
 	room_discoverable = false
@@ -554,6 +664,9 @@ func _begin_round(
 	if not is_online() or multiplayer.is_server():
 		return
 	in_lobby = false
+	local_rl_training = false
+	local_rl_speed = 1.0
+	reset_runtime_time_scale()
 	epoch = round_id
 	_set_match_rules(health, rounds, random_maze, map_density, team_damage)
 	match_round = clampi(current_round, 1, match_rounds)

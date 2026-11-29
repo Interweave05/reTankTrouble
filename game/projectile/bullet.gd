@@ -24,6 +24,10 @@ func launch(shooter: PhysicsBody2D, muzzle_position: Vector2, direction: Vector2
 
 
 func _physics_process(delta: float) -> void:
+	simulate_tick(delta)
+
+
+func simulate_tick(delta: float) -> void:
 	if is_queued_for_deletion():
 		return
 
@@ -60,8 +64,35 @@ func _finish_impact(collider: Object) -> void:
 			return
 		if int(collider.get("health")) > 0 and is_instance_valid(_shooter) \
 				and get_parent().has_method("record_tank_hit"):
-			get_parent().record_tank_hit(_shooter, DAMAGE)
+			get_parent().record_tank_hit(_shooter, collider, DAMAGE, get_instance_id())
 		collider.take_damage(DAMAGE)
+
+
+func get_remaining_life() -> float:
+	return maxf(0.0, _remaining_life)
+
+
+func get_bounces_left() -> int:
+	return maxi(0, _bounces_left)
+
+
+func get_shooter() -> PhysicsBody2D:
+	return _shooter if is_instance_valid(_shooter) else null
+
+
+func get_state() -> Dictionary:
+	return {
+		"instance_id": get_instance_id(),
+		"position": [global_position.x, global_position.y],
+		"rotation": global_rotation,
+		"velocity": [velocity.x, velocity.y],
+		"remaining_life": get_remaining_life(),
+		"bounces_left": get_bounces_left(),
+		"shooter_instance_id": _shooter.get_instance_id() if is_instance_valid(_shooter) else 0,
+		"shooter_collision_exempt": is_instance_valid(_shooter) and _bounces_left == MAX_BOUNCES,
+		"radius": RADIUS,
+		"damage": DAMAGE,
+	}
 
 
 func _draw() -> void:

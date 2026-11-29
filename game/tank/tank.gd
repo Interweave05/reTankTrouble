@@ -26,6 +26,10 @@ var alliance := 0
 var _throttle := 0.0
 var _steering := 0.0
 var _fire_cooldown := 0.0
+var _actual_velocity := Vector2.ZERO
+var _wall_blocked_distance := 0.0
+var _wall_contacts := 0
+var _touching_wall := false
 var _hit_progress := 1.0
 var _hit_tween: Tween
 var _destruction_progress := 0.0
@@ -59,6 +63,9 @@ func take_damage(amount: int) -> void:
 	if _hit_tween:
 		_hit_tween.kill()
 	if health == 0:
+		_throttle = 0.0
+		_steering = 0.0
+		_actual_velocity = Vector2.ZERO
 		disable_collision()
 		queue_redraw()
 		destroyed.emit()
@@ -75,20 +82,63 @@ func set_drive(throttle: float, steering: float) -> void:
 	_steering = clampf(steering, -1.0, 1.0)
 
 
-func try_fire() -> void:
+func get_drive_command() -> Vector2:
+	return Vector2(_throttle, _steering)
+
+
+func get_actual_velocity() -> Vector2:
+	return _actual_velocity
+
+
+func get_wall_blocked_distance() -> float:
+	return _wall_blocked_distance
+
+
+func get_wall_contacts() -> int:
+	return _wall_contacts
+
+
+func get_fire_cooldown() -> float:
+	return _fire_cooldown
+
+
+func get_agent_motion_profile() -> Dictionary:
+	var collision_size := Vector2.ZERO
+	if _hull_collider.shape is RectangleShape2D:
+		collision_size = (_hull_collider.shape as RectangleShape2D).size
+	return {
+		"collision_shape": "rectangle",
+		"collision_size": [collision_size.x, collision_size.y],
+		"max_speed": max_speed,
+		"max_turn_speed": max_turn_speed,
+		"fire_cooldown": FIRE_COOLDOWN,
+		"muzzle_offset": [_muzzle.position.x, _muzzle.position.y],
+	}
+
+
+func try_fire(simulate_manually := false) -> bool:
 	if health == 0 or _fire_cooldown > 0.0:
-		return
+		return false
 
 	_fire_cooldown = FIRE_COOLDOWN
 	var bullet := BULLET_SCENE.instantiate()
 	get_parent().add_child(bullet)
+	if simulate_manually:
+		bullet.set_physics_process(false)
 	if get_parent().has_method("record_tank_shot"):
 		get_parent().record_tank_shot(self)
 	bullet.launch(self, _muzzle.global_position, global_transform.x)
+	return true
 
 
 func _physics_process(delta: float) -> void:
-	if Engine.is_editor_hint() or health == 0:
+	if Engine.is_editor_hint():
+		return
+	simulate_tick(delta)
+
+
+func simulate_tick(delta: float, measure_wall_contact := false) -> void:
+	if health == 0:
 		return
 	_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
 	var turn := _steering * max_turn_speed * delta
@@ -98,8 +148,19 @@ func _physics_process(delta: float) -> void:
 		if get_world_2d().direct_space_state.intersect_shape(_turn_query, 1).is_empty():
 			rotation = wrapf(rotation + turn, -PI, PI)
 	var position_before_move := position
-	move_and_collide(transform.x * _throttle * max_speed * delta)
-	var distance := position.distance_to(position_before_move)
+	var motion := transform.x * _throttle * max_speed * delta
+	var collision := move_and_collide(motion)
+	if measure_wall_contact:
+		var blocked := 0.0
+		if collision != null and collision.get_collider() is StaticBody2D:
+			blocked = clampf(collision.get_remainder().dot(motion.normalized()), 0.0, motion.length())
+		_wall_blocked_distance += blocked
+		if blocked > 0.0 and not _touching_wall:
+			_wall_contacts += 1
+		_touching_wall = blocked > 0.0
+	var displacement := position - position_before_move
+	_actual_velocity = displacement / delta
+	var distance := displacement.length()
 	if distance > 0.0 and get_parent().has_method("record_tank_distance"):
 		get_parent().record_tank_distance(self, distance)
 

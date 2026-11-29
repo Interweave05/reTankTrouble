@@ -35,8 +35,9 @@ func _center_hud() -> void:
 	offset = (viewport_size - Vector2(get_window().content_scale_size)) * 0.5
 
 
-func set_context(online: bool) -> void:
+func set_context(online: bool, training := false) -> void:
 	_online_match = online
+	$Scoreboard.visible = not training
 
 
 func set_roster(
@@ -283,11 +284,12 @@ func set_next_round_votes(votes: PackedInt32Array, local_slot: int) -> void:
 	var vote_text := PackedStringArray()
 	var all_confirmed := true
 	for team in _teams:
-		var is_ai := _controls[team] == LocalRoster.ControlMode.AI
+		var mode := _controls[team]
+		var automated := mode == LocalRoster.ControlMode.AI or mode == LocalRoster.ControlMode.EXTERNAL or mode == LocalRoster.ControlMode.RL
 		var confirmed := votes[team] == 1
-		var status := "AI" if is_ai else ("已确认" if confirmed else "待确认")
+		var status := "外部 AI" if mode == LocalRoster.ControlMode.EXTERNAL else ("强化学习" if mode == LocalRoster.ControlMode.RL else ("AI" if mode == LocalRoster.ControlMode.AI else ("已确认" if confirmed else "待确认")))
 		vote_text.append("%s %s" % [LocalRoster.TEAM_NAMES[team], status])
-		all_confirmed = all_confirmed and (is_ai or confirmed)
+		all_confirmed = all_confirmed and (automated or confirmed)
 	var vote_message := _color_team_names("   ·   ".join(vote_text))
 	if _series_finished:
 		_vote_status.text = "重赛确认   ·   " + vote_message
