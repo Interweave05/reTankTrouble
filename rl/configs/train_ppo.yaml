@@ -1,0 +1,99 @@
+# 默认连接已经启动的本地对局，并自动选择 RL 席位最多的队伍。
+# python -m tank_rl.train --config configs/train_ppo.yaml
+env:
+  host: 127.0.0.1
+  port: 27045
+  slots: auto
+  # 可填 A、B、C 或 D。null 按 RL 席位数量自动选择。
+  training_team: null
+  max_agents: 4
+  state_hz: 60.0
+  frame_hz: 0.0
+  include_frame: false
+  reward_mode: sum
+
+  # 默认连接由主菜单启动的可视化对局。训练脚本按游戏设置并行启动后台副本。
+  launch_game: false
+  headless: true
+  # 使用 --launch 自动启动时，默认显示第一局，其余局保持无界面运行。
+  show_game: true
+  executable: null
+  game_path: ../game
+
+  # 以下布局只用于 launch_game: true 的无人值守自动启动。
+  # 正常训练不需要在这里指定席位，训练端会读取游戏房间中的实际设置。
+  auto_launch:
+    rl_slots: [0, 1, 2]
+    ai_slots: [3]
+    alliances: [0, 0, 0, 1]
+    # 自动启动时的仿真速度上限，范围 1× 到 64×。
+    time_scale: 1.0
+
+  # 0 表示不设置目标。正整数会在训练端连接时上传并显示在对局 HUD。
+  target_rounds: 0
+
+  health: 3
+  random_maze: true
+  map_density: 1
+  team_damage: true
+  connect_timeout: 60.0
+  step_timeout: 8.0
+  max_episode_steps: 3000
+  log_dir: logs/godot
+
+  observation:
+    grid_size: 48
+    max_projectiles: 10
+    include_raw_state: true
+    bullet_threat_radius: 72.0
+
+  reward:
+    enemy_damage: 0.45
+    enemy_kill: 3.0
+    ally_damage: -0.25
+    self_damage: -0.35
+    damage_taken: -0.30
+    death: -3.0
+    enemy_approach: 0.85
+    enemy_approach_clip: 0.08
+    enemy_visibility: 0.20
+    search_exploration: 0.025
+    search_stall: -0.06
+    navigation_grid_size: 48
+    navigation_clearance: 15.0
+    bullet_avoidance: 0.90
+    bullet_danger: -0.06
+    bullet_evaded: 0.35
+    bullet_threat_radius: 72.0
+    bullet_evasion_window: 0.75
+    round_win: 5.0
+    round_loss: -2.0
+    round_draw: -0.25
+    fire: -0.04
+    blocked_fire: -0.02
+    wall_bounce: 0.0
+    movement: 0.0
+    rapid_reversal: -0.025
+    rapid_reversal_window: 0.25
+    wall_contact: -0.035
+    wall_avoidance: 0.02
+    wall_lookahead: 64.0
+    time: -0.0002
+
+training:
+  total_timesteps: 5000000
+  # 游戏界面选中的并行局数优先，自动启动时使用此默认值。范围 1～16。
+  parallel_envs: 16
+  n_steps: 2048
+  batch_size: 256
+  learning_rate: 0.0001
+  gamma: 0.995
+  gae_lambda: 0.95
+  ent_coef: 0.01
+  clip_range: 0.2
+  policy: MlpPolicy
+  device: auto
+  checkpoint_every: 100000
+  tensorboard: true
+  model_path: models/ppo_tank_multi.zip
+  tensorboard_log: logs/tensorboard

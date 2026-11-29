@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tank-rl"
+version = "0.1.0"
+description = "本地坦克动动荡强化学习训练项目"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "gymnasium>=0.29,<2",
+  "numpy>=1.24",
+  "pyyaml>=6.0",
+  "stable-baselines3>=2.3",
+  "tensorboard>=2.13",
+]
+
+[project.scripts]
+tank-rl-train = "tank_rl.train:main"
+tank-rl-evaluate = "tank_rl.evaluate:main"
+tank-rl-launch = "tank_rl.launcher:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["tank_rl*"]

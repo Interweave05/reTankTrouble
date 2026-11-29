@@ -1,0 +1,69 @@
+env:
+  host: 127.0.0.1
+  port: 27045
+  slots: auto
+  max_agents: 4
+  state_hz: 60.0
+  frame_hz: 0.0
+  include_frame: false
+  reward_mode: sum
+  launch_game: false
+  headless: true
+  executable: null
+  game_path: ../game
+  # 仅 launch_game: true 时用于无人值守自动启动。
+  auto_launch:
+    rl_slots: [0, 1, 2]
+    ai_slots: [3]
+    alliances: [0, 0, 0, 1]
+  health: 3
+  random_maze: true
+  map_density: 1
+  team_damage: true
+  connect_timeout: 60.0
+  step_timeout: 8.0
+  max_episode_steps: 3000
+  log_dir: logs/godot
+  observation:
+    grid_size: 48
+    max_projectiles: 10
+    include_raw_state: true
+    bullet_threat_radius: 72.0
+  reward:
+    enemy_damage: 0.45
+    enemy_kill: 3.0
+    ally_damage: -0.25
+    self_damage: -0.35
+    damage_taken: -0.30
+    death: -3.0
+    enemy_approach: 0.85
+    enemy_approach_clip: 0.08
+    enemy_visibility: 0.12
+    search_exploration: 0.025
+    search_stall: -0.06
+    navigation_grid_size: 48
+    navigation_clearance: 15.0
+    bullet_avoidance: 0.90
+    bullet_danger: -0.06
+    bullet_evaded: 0.35
+    bullet_threat_radius: 72.0
+    bullet_evasion_window: 0.75
+    round_win: 5.0
+    round_loss: -2.0
+    round_draw: -0.25
+    fire: -0.04
+    blocked_fire: -0.02
+    wall_bounce: 0.0
+    movement: 0.0
+    rapid_reversal: -0.025
+    rapid_reversal_window: 0.25
+    wall_contact: -0.035
+    wall_avoidance: 0.02
+    wall_lookahead: 64.0
+    time: -0.0002
+
+evaluation:
+  model_path: models/ppo_tank_multi.zip
+  episodes: 10
+  output: logs/evaluation.json
+  device: auto
