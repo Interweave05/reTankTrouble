@@ -1,13 +1,13 @@
 # 坦克动动荡（reTankTrouble）
 
-《坦克动动荡》是一款基于 Godot 的二维俯视迷宫对战游戏，支持最多四个角色的本地玩家与 AI 对战，以及最多四名玩家的远程联机。项目后续计划开放 C++ SDK，让独立 Agent 根据游戏画面、静态地图和己方状态完成感知、规划与控制。
+《坦克动动荡》是一款基于 Godot 的二维俯视迷宫对战游戏，支持最多四个角色的本地玩家、AI、外部程序与强化学习训练程序对战，以及最多四名玩家的远程联机；强化学习使用主菜单右下角的独立训练入口，与普通本地对局和远程联机分离。外部 Agent 可以通过本地 WebSocket 获取受限观测，强化学习程序也可以通过独立的本地原始 TCP 接口获取完整游戏状态，再提交底盘与开火控制。
 
 ## 开始游戏
 
 在 Godot 项目管理器导入 `game/project.godot` 后按 **F5** 打开主菜单。
 
-- **本地游戏**开局前可设置坦克血量（1–10）、总局数（1–15）、经典地图或每局随机迷宫、地图密度和队友伤害。对局设置后可为绿、红、黄、蓝四个席位分别选择玩家、AI 或空位，并将每个席位加入 A、B、C 或 D 队。队伍人数不设上限，没有角色加入的队伍不会进入比赛。玩家可分别选择 WASD、方向键、鼠标或 IJKL 操作。WASD 使用空格开火，方向键使用回车开火，鼠标控制需按住左键，坦克会朝指针方向转向并前进，同时按 S 可倒退，右键开火，IJKL 使用 O 开火。AI 会用 A* 绕过墙体追击目标，寻找射击路线后瞄准开火。
-- **远程联机**支持主机加最多三名加入者。点击「创建房间」直接进入房间。房主可在房间里设置四辆车的玩家、AI 或空位，并通过「对局设置」调整规则。加入者可从自动刷新的局域网房间列表选择主机，也可手动输入 IPv4、IPv6 或域名，端口可写为 `IPv4:端口` 或 `[IPv6]:端口`。玩家可以在房间内更换可用车辆、选择 A 至 D 队并调整自己的操作方式。至少两个队伍有参赛者时，房主可以开始对战。开局时未被认领的玩家席位视为空位。
+- **本地游戏**开局前可设置坦克血量（1–10）、总局数（1–15）、经典地图或每局随机迷宫、地图密度和队友伤害。对局设置后可为绿、红、黄、蓝四个席位分别选择玩家、AI、外部 AI或空位，并将每个席位加入 A、B、C 或 D 队。队伍人数不设上限，没有角色加入的队伍不会进入比赛。玩家可分别选择 WASD、方向键、鼠标或 IJKL 操作。WASD 使用空格开火，方向键使用回车开火，鼠标控制需按住左键，坦克会朝指针方向转向并前进，同时按 S 可倒退，右键开火，IJKL 使用 O 开火。内置 AI 会用 A* 绕过墙体追击目标，寻找射击路线后瞄准开火。外部 AI 通过本机 WebSocket 接入，协议和示例见[外部 AI 接口](#外部-ai-接口)。强化学习从主菜单右下角的独立入口配置，不混入普通角色选择。
+- **远程联机**支持主机加最多三名加入者。点击「创建房间」直接进入房间。房主可在房间里设置四辆车的玩家、AI、外部 AI 或空位，并通过「对局设置」调整规则；强化学习只支持本地游戏。加入者可从自动刷新的局域网房间列表选择主机，也可手动输入 IPv4、IPv6 或域名，端口可写为 `IPv4:端口` 或 `[IPv6]:端口`。玩家可以在房间内更换可用车辆、选择 A 至 D 队并调整自己的操作方式。至少两个队伍有参赛者时，房主可以开始对战。开局时未被认领的玩家席位视为空位。
 - 局域网自动发现同时使用 IPv4 广播与组播，发现端口为 UDP `27043`，对局通信使用 UDP `27042`。两台 Windows 电脑首次联机时，都需允许程序访问专用网络，并放行这两个端口的 UDP 入站规则。公网 IPv4 主机还需在路由器将 UDP `27042` 转发到主机。公网 IPv6 使用主机的全局 IPv6 地址，并允许 UDP `27042` 入站。运营商 CGNAT 会阻止普通 IPv4 端口转发，部分路由器也会默认拦截 IPv6 入站连接。
 
 在主机上以管理员身份打开 PowerShell，可添加 Windows 防火墙规则。
@@ -34,33 +34,49 @@ New-NetFirewallRule -DisplayName "reTankTrouble UDP" -Direction Inbound -Protoco
 | --- | --- |
 | `game/menu/` | 主菜单、对局设置、房间列表与显示设置 |
 | `game/arena/` | 地图、对局流程、比分栏与结算弹窗 |
-| `game/network/` | 房间发现、四席位会话管理与状态同步 |
+| `game/network/` | 房间发现、四席位会话管理、状态同步、外部 AI WebSocket 与仅限本地的强化学习 TCP 服务 |
+| `rl/` | 独立的强化学习训练项目：TCP 客户端、观测编码、奖励、Gymnasium、PPO 训练与评估 |
 | `game/tank/`、`game/projectile/` | 坦克移动、受击与弹丸碰撞 |
 | `game/export_presets.cfg` | Windows 桌面导出预设，默认输出到 `game/build/reTankTrouble.exe` |
 
-## 后续规划 · Web 客户端与算法服务
+## 外部 AI 接口
 
-使用 **Godot 4 标准版、GDScript 和 Compatibility 渲染器**。计划将 Web 客户端和原生算法服务端放在同一个 Godot 项目中，共享场地与坦克场景，分别以 Web 客户端和原生服务端模式启动。C++ SDK 单独构建，作为外部 Agent 的接入库。
+外部 Agent 与游戏使用 JSON WebSocket 通信。服务端默认监听 `ws://127.0.0.1:27044`，只向 Agent 发送己方状态、静态地图（墙段、车辆与弹丸参数）和裁剪到迷宫区域的游戏画面。敌方坦克的坐标、速度、血量、控制命令与 AI 内部状态不会出现在结构化观测中，Agent 需要通过图像自行完成检测与估计。
 
-```mermaid
-flowchart LR
-    Host["HTTPS 静态托管"] -->|"加载 Godot Web 导出文件"| Web["浏览器 · Godot 客户端"]
-    Web <-->|"WSS · 对局管理、观战与调试"| Server["原生 Godot · 对局服务端"]
-    Agent["独立 C++ Agent"] <-->|"WebSocket · 观测与控制"| Server
-    Server --> Physics["二维场景、物理与内置 AI"]
-    Server --> Capture["SubViewport · 干净观测帧"]
-    Server --> Records["对局记录与统计"]
+1. 在本地游戏或远程联机房间中，把一个角色设为「外部 AI」并开始对局。
+2. 安装示例依赖 `python -m pip install websockets`。
+3. 运行 `python tools/external_agent/example_client.py --slot 0 --frame-file agent_frame.png`。
+
+协议版本、消息字段、坐标约定、错误码和连接生命周期见 [docs/external_agent_protocol.md](docs/external_agent_protocol.md)。默认观测频率为 15 Hz，画面默认 5 Hz，控制上限为 60 Hz，控制断流 500 ms 后自动停车。监听地址可通过 `TANK_AGENT_BIND` 和 `TANK_AGENT_PORT` 环境变量修改。
+
+远程联机时只有房主托管外部接口。加入者不能认领席位，也不能提交外部控制。外部席位和内置 AI 一样由权威端推进物理，客户端只接收同步状态。
+
+## 强化学习本地接口
+
+强化学习接口与外部 AI WebSocket 完全独立，默认只监听 `127.0.0.1:27045`。强化学习使用主菜单右下角的独立界面，普通本地对局和远程联机都不会显示 RL 席位或启动 RL 监听器。
+
+席位布局由独立 RL 界面决定。可以把任意 1～4 个角色设为「强化学习」，其余角色交给玩家、内置 AI 或空位，并可选择 1× 到 64× 的训练速度上限和 1、2、4、8、16 个并行对局。PPO 每次训练只控制一支队伍。默认选 RL 席位最多的队伍，也可以用 `--training-team B` 等参数指定。其余队伍的 RL 席位由内置 AI 接手。每辆参赛坦克每局各有 10 发备弹，成功开火消耗 1 发，下一局补满。训练程序保留当前窗口作为可视化对局，其余对局在独立端口的后台 Godot 进程中运行。后台副本中的玩家席位由内置 AI 接替。RL 对局隐藏底部比分栏与训练局数，Python 训练程序实时输出采样进度。
+
+每个状态包含比赛阶段和规则、地图墙段、出生点、四辆坦克的运动、血量和余弹、全部在途弹丸、比分、累计统计和近期命中事件。PPO 发送联合动作后，游戏推进 4 个物理步并返回状态。等待动作时冻结仿真。原始 TCP 客户端也可使用持续发送状态的实时控制模式。奖励、终止信号、折扣和训练样本由外部强化学习程序计算。
+
+```powershell
+python tools/rl_training/example_client.py --slot 0 --no-frame
 ```
 
-| 组件 | 职责 |
-| --- | --- |
-| Godot Web 客户端 | 创建或加入对局，显示服务端画面、比分和调试图层 |
-| 原生 Godot 服务端 | 持有权威状态，管理对局、权限与 WebSocket 会话，推进物理和 AI，生成观测与记录 |
-| C++ SDK | 连接服务端、解析观测、发送控制和调试数据。参考 Agent 可用 OpenCV 做目标检测 |
+完整消息字段、频率限制和错误码见 [docs/rl_training_protocol.md](docs/rl_training_protocol.md)。完整的 Gymnasium、奖励、PPO 训练和评估流程位于 [rl/README.md](rl/README.md)。
 
-本地用 Godot 的 Web 导出预览测试客户端，原生 Godot 进程在回环地址监听 WebSocket。公开部署时，将 Web 导出的 HTML、WASM 和资源文件放到 HTTPS 静态托管上，将原生对局服务作为独立进程部署，并为浏览器提供 WSS 地址。同一个域名也可以用静态托管或反向代理提供页面和 WSS 入口。浏览器里的 Godot 实例作为 WebSocket 客户端。 [Godot Web 导出](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html) · [Godot WebSocket](https://docs.godotengine.org/en/stable/tutorials/networking/websocket.html)
+推荐先在主菜单右下角打开「强化学习」，配置席位和训练速度并启动对局，再在 `rl` 目录运行训练：
 
-首版服务端保留渲染能力，用独立 `SubViewport` 生成观战与 Agent 共用的干净画面。采集时冻结对应 tick 的渲染快照与己方状态，在绘制完成后读取图像，避免帧与状态错位。观战界面单独叠加 HUD 和调试图元。无 GPU 或显示环境的部署可在后续评估 CPU 图像生成，再验证无头模式下的视觉观测。 [Godot Viewport](https://docs.godotengine.org/en/stable/classes/class_viewport.html) · [Godot 专用服务器导出](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_dedicated_servers.html)
+```powershell
+python -m pip install -e .
+python -m tank_rl.train --config configs/train_ppo.yaml
+```
+
+训练程序会打印自动发现的席位，例如 `自动发现强化学习席位：(0, 1, 2)`，并在每局结束后重新发现和认领新一局席位。并行数也可通过 `--parallel-envs 8` 覆盖界面选择。`total_timesteps` 是所有并行对局合计的采样步数。需要由训练脚本自动创建对局时，可以启用 `launch_game`，并在可选的 `auto_launch` 区块中指定对局布局。
+
+## 后续规划 · Web 客户端
+
+桌面版已经使用 Godot 渲染完整游戏画面。后续浏览器版复用同一套场景，将 Web 导出作为观战与操作入口。原生对局进程可以继续承担权威模拟，并通过独立的 WSS 入口连接浏览器。
 
 ## 后续规划 · 地图、物理与内置 AI
 
@@ -70,18 +86,17 @@ flowchart LR
 
 ## 后续规划 · C++ SDK
 
-首版建议使用 C++20 和 CMake，将连接管理、协议解码、类型定义与算法示例分开。浏览器使用观战会话，Agent 使用带控制权限的会话。服务端验证对局标识和角色，限制每条连接的帧积压，慢连接可以跳过旧观测。控制写入下一次可用的物理 tick，超时或断连时将速度目标归零并取消开火请求。
+C++20 SDK 可以复用当前协议，把连接管理、JSON 编解码、图像解码和命令限速封装为独立库。Agent 只获得自己席位的结构化状态与画面，服务端继续验证对局标识、控制序号和席位所有权。控制超时、断连、暂停和本局结束时，服务端都会清除油门、转向与开火请求。
 
-| 消息 | 方向 | 数据 |
+| 消息 | 方向 | 当前用途 |
 | --- | --- | --- |
-| `match_info` | 服务端 → 客户端或 Agent | 协议版本、对局 ID、静态地图、坐标变换、图像尺寸和控制限幅 |
-| `observation` | 服务端 → Agent | 对局 ID、tick、模拟时间、干净图像及己方位置、朝向、速度和炮塔状态 |
-| `frame` | 服务端 → 观战端 | 对局 ID、tick、模拟时间、同源图像和公开比分 |
-| `control` | Agent → 服务端 | 对局 ID、命令序号、观测 tick、线速度、底盘与炮塔角速度、开火请求 |
-| `debug` | Agent → 服务端 → 观战端 | 对局 ID、tick、坐标系与图元，例如检测框、路径、轨迹和预测点 |
-| `match_end` | 服务端 → 客户端或 Agent | 对局结果与对应角色可见的统计 |
+| `hello` / `hello_ack` | Agent ↔ 服务端 | 协议版本与可用外部席位 |
+| `claim` / `claim_ack` | Agent ↔ 服务端 | 认领席位、接收对局标识和静态地图 |
+| `observation` | 服务端 → Agent | 己方状态、比赛阶段和可选 PNG 画面 |
+| `control` | Agent → 服务端 | 限幅油门、转向、递增序号与一次性开火 |
+| `match_end` | 服务端 → Agent | 对局结束，席位绑定失效 |
 
-建议控制和事件采用 JSON 文本消息，图像帧采用一条二进制消息，依次写入 **4 字节大端 JSON 长度、UTF-8 元数据、PNG 字节**。定稿时记录消息大小上限、错误码、重连规则、坐标单位和方向约定。Agent 从画面识别对手，对手坐标、速度和策略保留在服务端，观战接口和进行中的对局记录遵守同一观测边界。
+完整字段以 [docs/external_agent_protocol.md](docs/external_agent_protocol.md) 为准。
 
 ## 后续规划 · 调试与回放
 
