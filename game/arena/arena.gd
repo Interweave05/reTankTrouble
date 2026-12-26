@@ -259,6 +259,9 @@ func refresh_online_configuration(message: String) -> void:
 func _randomize_spawns(routes: AStar2D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = GameSession.maze_seed ^ 0x53504157 if GameSession.series_active else randi()
+	if not GameSession.series_active or not GameSession.match_random_maze:
+		_place_classic_spawns(routes, rng)
+		return
 	var point_ids := routes.get_point_ids()
 	point_ids.sort()
 	var available: Array[int] = []
@@ -288,6 +291,32 @@ func _randomize_spawns(routes: AStar2D) -> void:
 		exits.sort()
 		var exit_id := exits[rng.randi_range(0, exits.size() - 1)]
 		tank.global_rotation = tank.global_position.angle_to_point(routes.get_point_position(exit_id))
+
+
+func _place_classic_spawns(routes: AStar2D, rng: RandomNumberGenerator) -> void:
+	# 随机分配席位后把同队的两辆车排在同侧，保证联机双方按种子复现。
+	var remaining := _active_tanks.duplicate()
+	var groups := {}
+	while not remaining.is_empty():
+		var tank: Tank = remaining.pop_at(rng.randi_range(0, remaining.size() - 1))
+		if not groups.has(tank.alliance):
+			groups[tank.alliance] = []
+		groups[tank.alliance].append(tank)
+	var squads := groups.values()
+	squads.sort_custom(func(a: Array, b: Array) -> bool: return a.size() > b.size())
+
+	# 两位分别表示左右和上下，异或随机角相当于对整组出生点做镜像。
+	var corners := [0, 3] if _active_tanks.size() == 2 else [0, 1, 3, 2]
+	var mirror := rng.randi_range(0, 3)
+	var index := 0
+	for squad: Array in squads:
+		for tank: Tank in squad:
+			var corner := int(corners[index]) ^ mirror
+			var x := 1 if corner < 2 else Maze.GRID_SIZE.x - 2
+			var y := 1 if corner % 2 == 0 else Maze.GRID_SIZE.y - 2
+			tank.global_position = routes.get_point_position(y * Maze.GRID_SIZE.x + x)
+			tank.global_rotation = 0.0 if corner < 2 else PI
+			index += 1
 
 
 func _setup_online() -> void:

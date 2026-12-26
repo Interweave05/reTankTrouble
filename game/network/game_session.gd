@@ -27,7 +27,7 @@ var epoch := 0
 var status := ""
 var match_health := 3
 var match_rounds := 3
-var match_random_maze := true
+var match_random_maze := false
 var match_map_density := DEFAULT_MAP_DENSITY
 var match_team_damage := DEFAULT_TEAM_DAMAGE
 var series_active := false
@@ -38,7 +38,7 @@ var local_controls := PackedInt32Array(LocalRoster.DEFAULT_CONTROLS)
 var local_teams := PackedInt32Array([0, 1, 2, 3])
 var local_health := 3
 var local_rounds := 3
-var local_random_maze := true
+var local_random_maze := false
 var local_map_density := DEFAULT_MAP_DENSITY
 var local_team_damage := DEFAULT_TEAM_DAMAGE
 var local_rl_training := false
@@ -186,7 +186,7 @@ func host() -> Error:
 	local_slot = 0
 	match_nicknames = PackedStringArray(["", "", "", ""])
 	match_nicknames[local_slot] = _normalize_nickname(local_nickname)
-	_set_match_rules(3, 3, true, DEFAULT_MAP_DENSITY, DEFAULT_TEAM_DAMAGE)
+	_set_match_rules(3, 3, false, DEFAULT_MAP_DENSITY, DEFAULT_TEAM_DAMAGE)
 	in_lobby = true
 	_peer = peer
 	multiplayer.multiplayer_peer = peer
