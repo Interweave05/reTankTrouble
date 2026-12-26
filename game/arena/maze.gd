@@ -63,7 +63,7 @@ func randomize_layout(layout_seed: int, density: int = 1) -> void:
 
 func build_routes(tank_radius: float) -> AStar2D:
 	_drive_clearance.clear()
-	var points := _all_wall_points()
+	var points := all_wall_points()
 	for index in range(0, points.size() - 1, 2):
 		_drive_clearance.append(_wall_rect(points[index], points[index + 1]).grow(tank_radius + 2.0))
 
@@ -121,7 +121,7 @@ func _ready() -> void:
 	var walls := StaticBody2D.new()
 	walls.name = "Walls"
 	add_child(walls)
-	var points := _all_wall_points()
+	var points := all_wall_points()
 	for index in range(0, points.size() - 1, 2):
 		var wall := _wall_rect(points[index], points[index + 1])
 		var shape := RectangleShape2D.new()
@@ -134,12 +134,12 @@ func _ready() -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), FLOOR_COLOR)
-	var points := _all_wall_points()
+	var points := all_wall_points()
 	for index in range(0, points.size() - 1, 2):
 		draw_rect(_wall_rect(points[index], points[index + 1]), WALL_COLOR)
 
 
-func _all_wall_points() -> PackedVector2Array:
+func all_wall_points() -> PackedVector2Array:
 	var points := PackedVector2Array([
 		Vector2.ZERO, Vector2(size.x, 0),
 		Vector2(size.x, 0), size,

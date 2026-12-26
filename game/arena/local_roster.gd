@@ -1,6 +1,8 @@
 extends RefCounted
 
-enum ControlMode { EMPTY, AI, WASD, ARROWS, MOUSE, IJKL, EXTERNAL, RL }
+enum ControlMode { EMPTY, AI, WASD, ARROWS, MOUSE, IJKL, EXTERNAL, RL, AI_EASY, AI_HARD, AI_CRAZY }
+
+const BOT_MODES := [ControlMode.AI_EASY, ControlMode.AI, ControlMode.AI_HARD, ControlMode.AI_CRAZY]
 
 const TEAM_NAMES := ["绿方", "红方", "黄方", "蓝方"]
 const ALLIANCE_NAMES := ["A队", "B队", "C队", "D队"]
@@ -12,14 +14,17 @@ const DEFAULT_CONTROLS := [ControlMode.WASD, ControlMode.AI, ControlMode.EMPTY, 
 const DEFAULT_REMOTE_CONTROLS := [ControlMode.WASD, ControlMode.WASD, ControlMode.WASD, ControlMode.WASD]
 const PREFERRED_CONTROLS := [ControlMode.WASD, ControlMode.ARROWS, ControlMode.MOUSE, ControlMode.IJKL]
 const PLAYER_MODES := [ControlMode.WASD, ControlMode.ARROWS, ControlMode.MOUSE, ControlMode.IJKL]
-const CONTROL_NAMES := ["空位", "AI", "WASD + 空格", "方向键 + 回车", "鼠标跟随", "IJKL + O", "外部 AI", "强化学习"]
+const CONTROL_NAMES := ["空位", "普通 AI", "WASD + 空格", "方向键 + 回车", "鼠标跟随", "IJKL + O", "外部 AI", "强化学习", "简单 AI", "困难 AI", "疯狂 AI"]
 const CONTROL_GUIDES := [
-	"", "电脑控制", "W/S 前进和后退，A/D 转向，空格开火。",
+	"", "普通 AI，预判射击、保持距离并躲避来弹。", "W/S 前进和后退，A/D 转向，空格开火。",
 	"↑/↓ 前进和后退，←/→ 转向，回车开火。",
-	"按住左键让坦克朝鼠标方向转向并前进，同时按 S 倒退，右键开火。",
+	"按住左键跟随鼠标，左键加 Shift 倒退，右键开火。",
 	"I/K 前进和后退，J/L 转向，O 开火。",
 	"通过本地 WebSocket 接口接入外部程序控制。",
 	"通过仅限本机的原始 TCP 接口接收完整状态并进行强化学习训练。",
+	"简单 AI，追击并直接瞄准目标。",
+	"困难 AI，主动规避、战术换位并尝试一次反弹射击。",
+	"疯狂 AI，优先抢占射位，预判反弹并在闪避中反击。",
 ]
 const KEY_BINDINGS := {
 	ControlMode.WASD: [KEY_W, KEY_S, KEY_A, KEY_D, KEY_SPACE],
@@ -81,7 +86,7 @@ static func selection_error(controls: PackedInt32Array, remote := false) -> Stri
 		if mode < ControlMode.AI or mode >= CONTROL_NAMES.size():
 			return "请选择有效的操作方式。"
 		players += 1
-		if remote or mode == ControlMode.AI or mode == ControlMode.EXTERNAL or mode == ControlMode.RL:
+		if remote or not is_human_mode(mode):
 			continue
 		if used_controls.has(mode):
 			return "玩家的操作方式重复，请为每位玩家选择不同操作。"

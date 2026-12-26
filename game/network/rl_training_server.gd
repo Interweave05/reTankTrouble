@@ -471,7 +471,18 @@ func _handle_next_round(peer_id: int, payload: Dictionary, restart: bool) -> voi
 	if not is_instance_valid(_arena) or not _arena.has_method("request_rl_next_round"):
 		_send_error(peer_id, "match_not_ready", "当前没有可推进的本地训练对局。")
 		return
-	if not bool(_arena.request_rl_next_round(slot, restart)):
+	var training_seed := -1
+	if payload.has("seed"):
+		var seed_value: Variant = payload["seed"]
+		if typeof(seed_value) != TYPE_INT and typeof(seed_value) != TYPE_FLOAT:
+			_send_error(peer_id, "invalid_seed", "seed 必须为 0..2147483647 的整数。")
+			return
+		var seed_number := float(seed_value)
+		if not is_finite(seed_number) or seed_number < 0 or seed_number > 2147483647 or seed_number != floor(seed_number):
+			_send_error(peer_id, "invalid_seed", "seed 必须为 0..2147483647 的整数。")
+			return
+		training_seed = int(seed_number)
+	if not bool(_arena.request_rl_next_round(slot, restart, training_seed)):
 		if restart:
 			_send_error(peer_id, "round_not_resettable", "当前无法重开训练对局。")
 		else:

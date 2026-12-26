@@ -23,6 +23,7 @@ var _local_team_labels: Dictionary[int, Label] = {}
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_viewport().size_changed.connect(_center_hud)
 	_center_hud()
 	$Help.pressed.connect(toggle_guide)
@@ -285,9 +286,9 @@ func set_next_round_votes(votes: PackedInt32Array, local_slot: int) -> void:
 	var all_confirmed := true
 	for team in _teams:
 		var mode := _controls[team]
-		var automated := mode == LocalRoster.ControlMode.AI or mode == LocalRoster.ControlMode.EXTERNAL or mode == LocalRoster.ControlMode.RL
+		var automated := not LocalRoster.is_human_mode(mode)
 		var confirmed := votes[team] == 1
-		var status := "外部 AI" if mode == LocalRoster.ControlMode.EXTERNAL else ("强化学习" if mode == LocalRoster.ControlMode.RL else ("AI" if mode == LocalRoster.ControlMode.AI else ("已确认" if confirmed else "待确认")))
+		var status: String = LocalRoster.CONTROL_NAMES[mode] if automated else ("已确认" if confirmed else "待确认")
 		vote_text.append("%s %s" % [LocalRoster.TEAM_NAMES[team], status])
 		all_confirmed = all_confirmed and (automated or confirmed)
 	var vote_message := _color_team_names("   ·   ".join(vote_text))
@@ -304,6 +305,14 @@ func set_next_round_votes(votes: PackedInt32Array, local_slot: int) -> void:
 
 func guide_is_open() -> bool:
 	return guide.visible
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo or $ExitConfirm.visible:
+		return
+	if event.physical_keycode == KEY_F1 or (guide.visible and event.physical_keycode == KEY_ESCAPE):
+		get_viewport().set_input_as_handled()
+		toggle_guide()
 
 
 func toggle_guide() -> void:

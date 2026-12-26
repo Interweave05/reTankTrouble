@@ -343,7 +343,8 @@ func _handle_control(peer_id: int, payload: Dictionary, now: float) -> void:
 	peer["seq"] = seq
 	peer["throttle"] = clampf(throttle, -1.0, 1.0)
 	peer["steering"] = clampf(steering, -1.0, 1.0)
-	peer["fire_pending"] = bool(fire_value)
+	var pending := bool(peer["fire_pending"]) and now - float(peer["last_control_at"]) <= CONTROL_TIMEOUT_SECONDS
+	peer["fire_pending"] = pending or bool(fire_value)
 	peer["last_control_at"] = now
 	_peers[peer_id] = peer
 

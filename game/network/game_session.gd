@@ -144,7 +144,7 @@ func start_local(
 	_open_arena()
 
 
-func next_round() -> void:
+func next_round(training_seed: int = -1) -> void:
 	if not is_online() or multiplayer.is_server():
 		if local_rl_training:
 			rl_training_round = mini(rl_training_round + 1, MAX_RL_TARGET_ROUNDS)
@@ -154,7 +154,11 @@ func next_round() -> void:
 			_reset_match_stats()
 		else:
 			match_round += 1
-		maze_seed = randi()
+		maze_seed = training_seed if local_rl_training and training_seed >= 0 else randi()
+		if local_rl_training and training_seed >= 0:
+			match_round = 1
+			match_score = Vector4i.ZERO
+			_reset_match_stats()
 		if is_online():
 			epoch += 1
 			_reset_round_votes()
@@ -334,21 +338,46 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	var slot := int(peer_to_slot.get(peer_id, -1))
 	if slot < 0:
 		return
+	_remove_player(peer_id, slot)
+	if in_lobby:
+		_publish_lobby()
+		return
+	_publish_takeover("")
+
+
+func _remove_player(peer_id: int, slot: int) -> void:
 	peer_to_slot.erase(peer_id)
 	peer_ready.erase(peer_id)
 	round_votes.erase(peer_id)
 	slot_to_peer.erase(slot)
 	if in_lobby:
 		match_nicknames[slot] = ""
-		_publish_lobby()
+	else:
+		match_nicknames[slot] += "（AI）"
+		match_controls[slot] = LocalRoster.ControlMode.AI
+
+
+func replace_unready_players() -> void:
+	if not is_online() or not multiplayer.is_server() or in_lobby:
 		return
-	match_nicknames[slot] += "（AI）"
-	match_controls[slot] = LocalRoster.ControlMode.AI
+	var replaced := PackedStringArray()
+	for peer_id: int in peer_ready.keys():
+		if peer_id == 1 or peer_ready.get(peer_id, true):
+			continue
+		var slot: int = peer_to_slot[peer_id]
+		replaced.append(LocalRoster.TEAM_NAMES[slot])
+		_remove_player(peer_id, slot)
+		_peer.disconnect_peer(peer_id)
+	if not replaced.is_empty():
+		_publish_takeover("%s加载超时，已由 AI 接管。" % "、".join(replaced))
+
+
+func _publish_takeover(message: String) -> void:
 	if is_instance_valid(arena):
-		arena.refresh_online_configuration()
+		arena.refresh_online_configuration(message)
 	for remaining_peer: int in peer_ready:
 		if remaining_peer != 1 and peer_ready[remaining_peer]:
-			_update_match_roster.rpc_id(remaining_peer, epoch, match_controls, match_nicknames)
+			_update_match_roster.rpc_id(remaining_peer, epoch, match_controls, match_nicknames, message)
 	_broadcast_round_votes()
 	_advance_if_confirmed()
 
@@ -467,7 +496,7 @@ func set_lobby_role(slot: int, mode: int) -> void:
 		return
 	if mode == LocalRoster.ControlMode.RL:
 		return
-	if mode != LocalRoster.ControlMode.EMPTY and mode != LocalRoster.ControlMode.AI \
+	if mode != LocalRoster.ControlMode.EMPTY and not LocalRoster.BOT_MODES.has(mode) \
 			and mode != LocalRoster.ControlMode.EXTERNAL \
 			and not LocalRoster.PLAYER_MODES.has(mode):
 		return
@@ -500,8 +529,8 @@ func start_online_match() -> void:
 		return
 	match_controls = lobby_participants()
 	for slot in range(MAX_SLOTS):
-		if match_controls[slot] == LocalRoster.ControlMode.AI:
-			match_nicknames[slot] = "AI"
+		if LocalRoster.BOT_MODES.has(match_controls[slot]):
+			match_nicknames[slot] = LocalRoster.CONTROL_NAMES[match_controls[slot]]
 		elif match_controls[slot] == LocalRoster.ControlMode.EXTERNAL:
 			match_nicknames[slot] = "外部 AI"
 	in_lobby = false
@@ -537,12 +566,15 @@ func _apply_lobby_choice(peer_id: int, slot: int, alliance: int, mode: int) -> v
 		return
 	if slot < 0 or slot >= MAX_SLOTS or alliance < 0 or alliance >= LocalRoster.ALLIANCE_NAMES.size():
 		return
-	if not LocalRoster.PLAYER_MODES.has(mode) or match_controls[slot] < LocalRoster.ControlMode.WASD:
+	if not LocalRoster.PLAYER_MODES.has(mode) or not LocalRoster.is_human_mode(match_controls[slot]):
+		if peer_id != 1:
+			_send_lobby(peer_id)
 		return
 	var old_slot := int(peer_to_slot[peer_id])
 	if slot != old_slot:
 		if slot_to_peer.has(slot):
-			_send_lobby(peer_id)
+			if peer_id != 1:
+				_send_lobby(peer_id)
 			return
 		match_nicknames[slot] = match_nicknames[old_slot]
 		match_nicknames[old_slot] = ""
@@ -577,13 +609,13 @@ func _receive_lobby(
 
 
 @rpc("authority", "call_remote", "reliable")
-func _update_match_roster(round_id: int, controls: PackedInt32Array, nicknames: PackedStringArray) -> void:
+func _update_match_roster(round_id: int, controls: PackedInt32Array, nicknames: PackedStringArray, message: String) -> void:
 	if round_id != epoch:
 		return
 	match_controls = controls
 	match_nicknames = nicknames
 	if is_instance_valid(arena):
-		arena.refresh_online_configuration()
+		arena.refresh_online_configuration(message)
 
 
 func _normalize_nickname(value: String) -> String:
@@ -688,7 +720,7 @@ func ready_for_round(round_id: int, slot: int) -> void:
 	var peer_id := multiplayer.get_remote_sender_id()
 	if int(peer_to_slot.get(peer_id, -1)) == slot and not peer_ready.get(peer_id, false):
 		peer_ready[peer_id] = true
-		_update_match_roster.rpc_id(peer_id, epoch, match_controls, match_nicknames)
+		_update_match_roster.rpc_id(peer_id, epoch, match_controls, match_nicknames, "")
 		if is_instance_valid(arena):
 			arena.sync_round_result(peer_id)
 
@@ -712,9 +744,14 @@ func show_round_result(round_id: int, result: String, score: Vector4i, stats: Pa
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func drive_player(round_id: int, slot: int, drive: Vector2) -> void:
+func drive_player(round_id: int, slot: int, sequence: int, drive: Vector2) -> void:
 	if _is_authorized_player(round_id, slot) and drive.is_finite():
-		arena.receive_remote_drive(slot, drive.clamp(-Vector2.ONE, Vector2.ONE))
+		arena.receive_remote_drive(slot, sequence, drive.clamp(-Vector2.ONE, Vector2.ONE))
+
+
+func flush_gameplay() -> void:
+	if _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_peer.host.flush()
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -743,15 +780,15 @@ func show_next_round_votes(round_id: int, votes: PackedInt32Array) -> void:
 		arena.apply_next_round_votes(votes)
 
 
-@rpc("authority", "call_remote", "unreliable_ordered")
-func show_shot_sound(round_id: int, slot: int) -> void:
+@rpc("authority", "call_remote", "reliable")
+func show_shot_sound(round_id: int, slot: int, instant_hit: Vector2) -> void:
 	if round_id == epoch and is_instance_valid(arena):
-		arena.play_remote_fire_sound(slot)
+		arena.play_remote_fire_sound(slot, instant_hit)
 
 
-@rpc("authority", "call_remote", "unreliable_ordered")
+@rpc("authority", "call_remote", "unreliable")
 func show_snapshot(
-	round_id: int, tanks: PackedFloat32Array, shots: PackedVector2Array,
+	round_id: int, tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: Dictionary,
 ) -> void:
 	if round_id == epoch and is_instance_valid(arena):
-		arena.apply_snapshot(tanks, shots)
+		arena.apply_snapshot(tick, acknowledged, tanks, shots)

@@ -13,11 +13,15 @@ var _explosion_voice := 0
 
 
 func _ready() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	_fire_players = _create_voice_pool("FireVoice", FIRE_STREAM, -7.0)
 	_explosion_players = _create_voice_pool("ExplosionVoice", EXPLOSION_STREAM, -3.0)
 
 
 func play_fire(at: Vector2, slot: int = -1) -> void:
+	if _fire_players.is_empty():
+		return
 	var player := _next_player(_fire_players, _fire_voice)
 	_fire_voice = (_fire_voice + 1) % _fire_players.size()
 	player.global_position = at
@@ -29,6 +33,8 @@ func play_fire(at: Vector2, slot: int = -1) -> void:
 
 
 func play_explosion(at: Vector2) -> void:
+	if _explosion_players.is_empty():
+		return
 	var player := _next_player(_explosion_players, _explosion_voice)
 	_explosion_voice = (_explosion_voice + 1) % _explosion_players.size()
 	player.global_position = at

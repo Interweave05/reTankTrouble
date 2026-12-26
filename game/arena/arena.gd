@@ -1,12 +1,13 @@
 extends Node2D
 
-const SNAPSHOT_INTERPOLATION_DELAY := 0.025
-const SNAPSHOT_HISTORY_LIMIT := 4
+const GuestPresentation := preload("res://network/guest_presentation.gd")
+const LOAD_TIMEOUT_MS := 15000
 const PREFERRED_SPAWN_GAP := 180.0
-const EXTERNAL_FRAME_CACHE_SECONDS := 0.05
 const MAX_SLOTS := 4
 const MAX_COMBAT_EVENTS := 128
 const LocalRoster := preload("res://arena/local_roster.gd")
+const ArenaObservations := preload("res://arena/arena_observations.gd")
+const RoundRules := preload("res://arena/round_rules.gd")
 const TankAI := preload("res://arena/tank_ai.gd")
 const Tank := preload("res://tank/tank.gd")
 const Maze := preload("res://arena/maze.gd")
@@ -21,16 +22,17 @@ const Bullet := preload("res://projectile/bullet.gd")
 
 var _round_finished := false
 var _rl_round_change_pending := false
-var _paused_for_exit := false
+var _rl_next_seed := -1
+var _paused_for_dialog := false
 var _waiting_for_players := false
+var _load_deadline_ms := 0
 var _round_result := ""
 var _next_round_votes := PackedInt32Array([0, 0, 0, 0])
+var _guest: GuestPresentation
 var _remote_drives: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 var _remote_drive_timeout := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _remote_fire := PackedInt32Array([0, 0, 0, 0])
-var _remote_shots := PackedVector2Array()
-var _shot_display: Node2D
-var _snapshot_history: Array[Dictionary] = []
+var _remote_sequences := PackedInt64Array([0, 0, 0, 0])
 var _controls := PackedInt32Array()
 var _alliances := PackedInt32Array()
 var _nicknames := PackedStringArray()
@@ -39,13 +41,10 @@ var _active_tanks: Array[Tank] = []
 var _bots: Dictionary[int, TankAI] = {}
 var _pending_fire: Dictionary[int, bool] = {}
 var _routes: AStar2D
-var _external_frame_cache: Dictionary = {}
-var _external_frame_cached_at := -1.0
-var _spawn_states: Array[Dictionary] = []
 var _combat_events: Array[Dictionary] = []
 var _combat_event_id := 0
-var _blocked_fire_attempts := PackedInt32Array([0, 0, 0, 0])
-var _round_ammo := PackedInt32Array([0, 0, 0, 0])
+var _observations: ArenaObservations
+var _rules: RoundRules
 var _rl_unresolved_shots := PackedInt32Array([0, 0, 0, 0])
 var _rl_step_actions: Dictionary = {}
 var _rl_ticks_remaining := 0
@@ -57,7 +56,6 @@ func _enter_tree() -> void:
 	GameSession.apply_runtime_time_scale()
 	_combat_events.clear()
 	_combat_event_id = 0
-	_blocked_fire_attempts.fill(0)
 	if GameSession.is_online():
 		_controls = GameSession.match_controls.duplicate()
 		_alliances = GameSession.match_teams.duplicate()
@@ -78,14 +76,14 @@ func _enter_tree() -> void:
 		if _controls[team] != LocalRoster.ControlMode.EMPTY:
 			_active_teams.append(team)
 			_active_tanks.append(tank)
-			if GameSession.local_rl_training:
-				_round_ammo[team] = GameSession.RL_AMMO_PER_TANK
+	_rules = RoundRules.new(tanks, _active_teams, _alliances, GameSession.local_rl_training, GameSession.match_team_damage)
 	if GameSession.series_active and GameSession.match_random_maze:
 		var maze: Maze = $Maze
 		maze.randomize_layout(GameSession.maze_seed, GameSession.match_map_density)
 
 
 func _ready() -> void:
+	_observations = ArenaObservations.new(self, _maze, _team_tanks, _active_teams, _rules)
 	GameSession.arena = self
 	if not external_agent_slots().is_empty() and is_instance_valid(GameSession.external_agent_server):
 		GameSession.external_agent_server.attach_arena(self)
@@ -95,7 +93,8 @@ func _ready() -> void:
 	_round_countdown.timeout.connect(_request_next_round)
 	hud.next_round_requested.connect(_request_next_round)
 	_exit_confirm.confirmed.connect(GameSession.return_to_menu, CONNECT_DEFERRED)
-	_exit_confirm.visibility_changed.connect(_resume_after_exit_dialog)
+	_exit_confirm.visibility_changed.connect(_sync_dialog_pause)
+	hud.guide.visibility_changed.connect(_sync_dialog_pause)
 	for team in range(_team_tanks.size()):
 		var tank := _team_tanks[team]
 		if _active_teams.has(team):
@@ -111,7 +110,7 @@ func _ready() -> void:
 		return
 	_routes = _maze.build_routes(_active_tanks[0].get_turn_clearance())
 	_randomize_spawns(_routes)
-	_capture_spawn_states()
+	_observations.capture_spawn_states()
 	hud.set_context(GameSession.is_online(), GameSession.local_rl_training)
 	hud.set_roster(_active_teams, _controls, _alliances, _nicknames)
 	_update_health()
@@ -135,7 +134,8 @@ func _ready() -> void:
 
 func _create_bots() -> void:
 	for team in _active_teams:
-		if _controls[team] in [LocalRoster.ControlMode.AI, LocalRoster.ControlMode.RL] and not _bots.has(team):
+		var mode := _controls[team]
+		if (LocalRoster.BOT_MODES.has(mode) or mode == LocalRoster.ControlMode.RL) and not _bots.has(team):
 			_bots[team] = TankAI.new(_team_tanks[team], _maze, _routes)
 
 
@@ -189,308 +189,53 @@ func set_rl_streaming(enabled: bool) -> void:
 	_rl_streaming = enabled
 
 
-func request_rl_next_round(slot: int, restart: bool) -> bool:
+func request_rl_next_round(slot: int, restart: bool, training_seed: int = -1) -> bool:
 	if GameSession.is_online() or not rl_training_slots().has(slot):
 		return false
 	if (not restart and not _round_finished) or _controls_blocked() or _rl_round_change_pending:
 		return false
 	_rl_round_change_pending = true
+	_rl_next_seed = training_seed
 	_advance_round.call_deferred()
 	return true
 
 
 func rl_training_observation(slot: int, include_frame: bool) -> Dictionary:
-	if not rl_training_slots().has(slot) or slot < 0 or slot >= _team_tanks.size():
+	if not rl_training_slots().has(slot):
 		return {}
-
-	var projectiles: Array[Dictionary] = _rl_projectile_states()
-	var phase := _rl_phase()
-	var tanks: Array[Dictionary] = []
-	for team in range(MAX_SLOTS):
-		tanks.append(_rl_tank_state(team, phase == "running"))
-	var stats: Array[Dictionary] = []
-	var stat_names := ["movement_distance", "shots_fired", "hits", "damage_dealt", "wall_bounces"]
-	for team in range(MAX_SLOTS):
-		var values: Dictionary = {}
-		for stat_index in range(stat_names.size()):
-			var match_index := team * stat_names.size() + stat_index
-			values[stat_names[stat_index]] = (
-				float(GameSession.match_stats[match_index])
-				if match_index >= 0 and match_index < GameSession.match_stats.size()
-				else 0.0
-			)
-		values["blocked_fire_attempts"] = float(_blocked_fire_attempts[team])
-		values["wall_blocked_distance"] = _team_tanks[team].get_wall_blocked_distance()
-		values["wall_contacts"] = _team_tanks[team].get_wall_contacts()
-		values["unresolved_shots"] = _rl_unresolved_shots[team]
-		stats.append({"slot": team, "values": values})
-
-	var scores: Array[Dictionary] = []
-	for alliance in range(LocalRoster.ALLIANCE_NAMES.size()):
-		scores.append({
-			"alliance": alliance,
-			"name": LocalRoster.ALLIANCE_NAMES[alliance],
-			"score": GameSession.match_score[alliance],
-		})
-
-	var observation := {
-		"server_time": Time.get_ticks_msec() / 1000.0,
-		"physics_tick": _rl_simulation_tick,
-		"physics_hz": roundi(1.0 / GameSession.rl_physics_delta()),
-		"time_scale": GameSession.local_rl_speed if GameSession.local_rl_training else 1.0,
-		"phase": phase,
-		"self_slot": slot,
-		"match": {
-			"mode": "local" if not GameSession.is_online() else ("remote_host" if multiplayer.is_server() else "remote_guest"),
-			"series_active": GameSession.series_active,
-			"round": GameSession.match_round,
-			"rounds": GameSession.match_rounds,
-			"training_round": GameSession.rl_training_round if GameSession.local_rl_training else 0,
-			"target_rounds": GameSession.rl_target_rounds if GameSession.local_rl_training else 0,
-			"map_seed": GameSession.maze_seed,
-			"random_maze": GameSession.match_random_maze,
-			"map_density": GameSession.match_map_density,
-			"health": GameSession.match_health,
-			"team_damage": GameSession.match_team_damage,
-			"self_damage": true,
-			"projectile_count": projectiles.size(),
-			"ammo_per_tank": GameSession.RL_AMMO_PER_TANK,
-			"active_slots": _active_teams.duplicate(),
-			"living_alliances": _living_alliances(),
-			"waiting_for_players": _waiting_for_players,
-			"controls_blocked": _controls_blocked(),
-			"round_finished": _round_finished,
-			"series_finished": GameSession.series_active and GameSession.match_round == GameSession.match_rounds and _round_finished,
-			"round_countdown_remaining": maxf(0.0, _round_countdown.time_left),
-			"round_result": _round_result,
-			"next_round_votes": Array(_next_round_votes),
-			"scores": scores,
-			"statistics": stats,
-			"combat_projectile_ids": true,
-			"combat_events": _combat_events.duplicate(true),
-		},
-		"world": external_agent_map_snapshot(),
-		"spawn_points": _spawn_states.duplicate(true),
-		"tanks": tanks,
-		"projectiles": projectiles,
-	}
-	if include_frame:
-		var frame := _external_frame_snapshot()
-		if not frame.is_empty():
-			observation["frame"] = frame
-	return observation
+	var state := ArenaObservations.TrainingState.new()
+	state.tick = _rl_simulation_tick
+	state.controls = _controls
+	state.nicknames = _nicknames
+	state.unresolved_shots = _rl_unresolved_shots
+	state.controls_blocked = _controls_blocked()
+	state.countdown = _round_countdown.time_left
+	state.result = _round_result
+	state.votes = _next_round_votes
+	state.events = _combat_events
+	return _observations.rl_training_observation(slot, include_frame, _phase(state.controls_blocked), state)
 
 
-func _rl_phase() -> String:
+func external_agent_map_snapshot() -> Dictionary:
+	return _observations.external_agent_map_snapshot()
+
+
+func external_agent_observation(slot: int, include_frame: bool) -> Dictionary:
+	if not external_agent_slots().has(slot):
+		return {}
+	var paused := not GameSession.is_online() and _controls_blocked()
+	return _observations.external_agent_observation(slot, include_frame, _phase(paused))
+
+
+func _phase(paused: bool) -> String:
 	if _round_finished:
 		return "round_finished"
 	if _waiting_for_players:
 		return "waiting_for_players"
-	if _controls_blocked():
-		return "paused"
-	return "running"
+	return "paused" if paused else "running"
 
 
-func _rl_tank_state(slot: int, round_running: bool) -> Dictionary:
-	var tank := _team_tanks[slot]
-	var active := _active_teams.has(slot)
-	var cooldown := tank.get_fire_cooldown()
-	var mode := int(_controls[slot]) if slot < _controls.size() else LocalRoster.ControlMode.EMPTY
-	var alliance := int(_alliances[slot]) if slot < _alliances.size() else -1
-	var nickname := _nicknames[slot] if slot < _nicknames.size() else ""
-	var drive := tank.get_drive_command()
-	return {
-		"slot": slot,
-		"active": active,
-		"team": LocalRoster.TEAM_NAMES[slot],
-		"alliance": alliance,
-		"alliance_name": LocalRoster.ALLIANCE_NAMES[alliance] if alliance >= 0 and alliance < LocalRoster.ALLIANCE_NAMES.size() else "",
-		"nickname": nickname,
-		"control_mode": mode,
-		"control_name": LocalRoster.CONTROL_NAMES[mode] if mode >= 0 and mode < LocalRoster.CONTROL_NAMES.size() else "",
-		"automated": mode == LocalRoster.ControlMode.AI \
-			or mode == LocalRoster.ControlMode.EXTERNAL \
-			or mode == LocalRoster.ControlMode.RL,
-		"position": [tank.global_position.x, tank.global_position.y],
-		"rotation": tank.global_rotation,
-		"velocity": [tank.get_actual_velocity().x, tank.get_actual_velocity().y],
-		"health": tank.health,
-		"max_health": tank.max_health,
-		"alive": active and tank.health > 0,
-		"visible": tank.visible,
-		"physics_enabled": active and tank.health > 0 and not _round_finished,
-		"collision_enabled": tank.collision_layer != 0,
-		"fire_cooldown": cooldown,
-		"ammo_remaining": _round_ammo[slot],
-		"can_fire": round_running and active and tank.health > 0 and cooldown <= 0.0 and _round_ammo[slot] > 0,
-		"drive_command": {"throttle": drive.x, "steering": drive.y},
-		"motion": tank.get_agent_motion_profile(),
-	}
-
-
-func _rl_projectile_states() -> Array[Dictionary]:
-	var projectiles: Array[Dictionary] = []
-	for projectile: Node in get_tree().get_nodes_in_group("projectiles"):
-		if projectile.is_queued_for_deletion() or not projectile.has_method("get_state"):
-			continue
-		var state_value: Variant = projectile.call("get_state")
-		if not (state_value is Dictionary):
-			continue
-		var state: Dictionary = state_value
-		var shooter_instance_id := int(state.get("shooter_instance_id", 0))
-		var shooter_slot := -1
-		for slot in range(_team_tanks.size()):
-			if _team_tanks[slot].get_instance_id() == shooter_instance_id:
-				shooter_slot = slot
-				break
-		state["shooter_slot"] = shooter_slot
-		projectiles.append(state)
-	return projectiles
-
-
-func _capture_spawn_states() -> void:
-	_spawn_states.clear()
-	for slot in _active_teams:
-		var tank := _team_tanks[slot]
-		_spawn_states.append({
-			"slot": slot,
-			"position": [tank.global_position.x, tank.global_position.y],
-			"rotation": tank.global_rotation,
-		})
-
-
-func external_agent_map_snapshot() -> Dictionary:
-	var walls: Array[Array] = []
-	var maze_origin := _maze.position
-	var half := _maze.wall_width * 0.5
-	for index in range(0, _maze.wall_points.size() - 1, 2):
-		var start: Vector2 = maze_origin + _maze.wall_points[index]
-		var finish: Vector2 = maze_origin + _maze.wall_points[index + 1]
-		walls.append([start.x, start.y, finish.x, finish.y])
-	var top_left := maze_origin + Vector2(-half, -half)
-	var top_right := maze_origin + Vector2(_maze.size.x + half, -half)
-	var bottom_right := maze_origin + _maze.size + Vector2(half, half)
-	var bottom_left := maze_origin + Vector2(-half, _maze.size.y + half)
-	walls.append([top_left.x, top_left.y, top_right.x, top_right.y])
-	walls.append([top_right.x, top_right.y, bottom_right.x, bottom_right.y])
-	walls.append([bottom_right.x, bottom_right.y, bottom_left.x, bottom_left.y])
-	walls.append([bottom_left.x, bottom_left.y, top_left.x, top_left.y])
-	var vehicle_profile: Dictionary = {}
-	if not _active_tanks.is_empty():
-		vehicle_profile = _active_tanks[0].get_agent_motion_profile()
-	return {
-		"coordinate_space": "arena_pixels_y_down",
-		"angle_unit": "radians",
-		"origin": [maze_origin.x, maze_origin.y],
-		"width": _maze.size.x,
-		"height": _maze.size.y,
-		"wall_width": _maze.wall_width,
-		"walls": walls,
-		"vehicle": vehicle_profile,
-		"projectile": {
-			"collision_radius": Bullet.RADIUS,
-			"speed": Bullet.SPEED,
-			"lifetime": Bullet.LIFETIME,
-			"max_bounces": Bullet.MAX_BOUNCES,
-			"damage": Bullet.DAMAGE,
-		},
-	}
-
-
-func external_agent_observation(slot: int, include_frame: bool) -> Dictionary:
-	if not external_agent_slots().has(slot) or slot < 0 or slot >= _team_tanks.size():
-		return {}
-	var tank := _team_tanks[slot]
-	var drive := tank.get_drive_command()
-	var phase := "running"
-	if _round_finished:
-		phase = "round_finished"
-	elif _waiting_for_players:
-		phase = "waiting_for_players"
-	elif _controls_blocked():
-		phase = "paused"
-	var observation := {
-		"server_time": Time.get_ticks_msec() / 1000.0,
-		"physics_tick": Engine.get_physics_frames(),
-		"phase": phase,
-		"game": {
-			"round": GameSession.match_round,
-			"rounds": GameSession.match_rounds,
-			"team_damage": GameSession.match_team_damage,
-		},
-		"self": {
-			"slot": slot,
-			"team": _alliances[slot],
-			"position": [tank.position.x, tank.position.y],
-			"rotation": tank.rotation,
-			"velocity": [tank.get_actual_velocity().x, tank.get_actual_velocity().y],
-			"health": tank.health,
-			"max_health": tank.max_health,
-			"alive": tank.health > 0,
-			"fire_cooldown": tank.get_fire_cooldown(),
-			"control": {"throttle": drive.x, "steering": drive.y},
-		},
-	}
-	if include_frame:
-		var frame := _external_frame_snapshot()
-		if not frame.is_empty():
-			observation["frame"] = frame
-	return observation
-
-
-func _external_frame_snapshot() -> Dictionary:
-	if DisplayServer.get_name() == "headless":
-		return {}
-	var now := Time.get_ticks_msec() / 1000.0
-	if not _external_frame_cache.is_empty() \
-			and now - _external_frame_cached_at < EXTERNAL_FRAME_CACHE_SECONDS:
-		return _external_frame_cache
-	var viewport := get_viewport()
-	var viewport_size := viewport.get_visible_rect().size
-	var image := viewport.get_texture().get_image()
-	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0 or image == null or image.is_empty():
-		return {}
-	var render_scale := Vector2(image.get_width(), image.get_height()) / viewport_size
-	var canvas_transform := viewport.get_canvas_transform()
-	var screen_top_left := (canvas_transform * _maze.to_global(Vector2.ZERO)) * render_scale
-	var screen_bottom_right := (canvas_transform * _maze.to_global(_maze.size)) * render_scale
-	var crop_start := Vector2i(
-		floori(minf(screen_top_left.x, screen_bottom_right.x)),
-		floori(minf(screen_top_left.y, screen_bottom_right.y))
-	)
-	var crop_end := Vector2i(
-		ceili(maxf(screen_top_left.x, screen_bottom_right.x)),
-		ceili(maxf(screen_top_left.y, screen_bottom_right.y))
-	)
-	var image_rect := Rect2i(Vector2i.ZERO, image.get_size())
-	var crop_rect := Rect2i(crop_start, crop_end - crop_start).intersection(image_rect)
-	if crop_rect.size.x <= 0 or crop_rect.size.y <= 0:
-		return {}
-	var cropped := image.get_region(crop_rect)
-	if cropped.get_width() > 960:
-		var target_height := maxi(1, roundi(cropped.get_height() * 960.0 / cropped.get_width()))
-		cropped.resize(960, target_height, Image.INTERPOLATE_NEAREST)
-	var inverse := canvas_transform.affine_inverse()
-	var world_top_left := inverse * (Vector2(crop_rect.position) / render_scale) - global_position
-	var world_bottom_right := inverse * (Vector2(crop_rect.end) / render_scale) - global_position
-	_external_frame_cache = {
-		"format": "png_base64",
-		"width": cropped.get_width(),
-		"height": cropped.get_height(),
-		"data": Marshalls.raw_to_base64(cropped.save_png_to_buffer()),
-		"world_rect": {
-			"x": world_top_left.x,
-			"y": world_top_left.y,
-			"width": world_bottom_right.x - world_top_left.x,
-			"height": world_bottom_right.y - world_top_left.y,
-		},
-		"coordinate_space": "arena_pixels_y_down",
-	}
-	_external_frame_cached_at = now
-	return _external_frame_cache
-
-
-func refresh_online_configuration() -> void:
+func refresh_online_configuration(message: String) -> void:
 	if not GameSession.is_online():
 		return
 	_controls = GameSession.match_controls.duplicate()
@@ -499,6 +244,8 @@ func refresh_online_configuration() -> void:
 		_create_bots()
 	hud.set_roster(_active_teams, _controls, _alliances, _nicknames)
 	_update_health()
+	if not message.is_empty():
+		hud.set_status(message)
 	if _round_finished:
 		_show_result()
 
@@ -541,15 +288,13 @@ func _setup_online() -> void:
 	if multiplayer.is_server():
 		_waiting_for_players = not GameSession.all_players_ready()
 		if _waiting_for_players:
+			_load_deadline_ms = Time.get_ticks_msec() + LOAD_TIMEOUT_MS
 			hud.set_status("正在等待玩家加载地图…")
 		return
 	for tank in _active_tanks:
 		tank.set_physics_process(false)
-	set_process(true)
-	_shot_display = Node2D.new()
-	_shot_display.z_index = 1
-	_shot_display.draw.connect(_draw_remote_shots)
-	add_child(_shot_display)
+	_guest = GuestPresentation.new(_team_tanks, _active_teams)
+	add_child(_guest)
 	GameSession.ready_for_round.rpc_id(1, GameSession.epoch, GameSession.local_slot)
 
 
@@ -578,14 +323,12 @@ func _step_rl() -> void:
 		_rl_ticks_remaining -= 1
 		if _rl_ticks_remaining == 0:
 			_rl_step_actions = {}
-	if _living_alliances().size() <= 1 or _rl_ammo_exhausted():
+	if _rules.round_over(get_tree()):
 		_finish_round()
 
 
 func _process(_delta: float) -> void:
-	if GameSession.is_online() and not multiplayer.is_server():
-		_update_remote_presentation()
-	elif not _round_countdown.is_stopped():
+	if not _round_countdown.is_stopped():
 		hud.set_round_countdown(ceili(_round_countdown.time_left))
 
 
@@ -604,7 +347,7 @@ func _step_local(delta: float) -> void:
 			continue
 		if tank.health == 0:
 			continue
-		if mode == LocalRoster.ControlMode.AI:
+		if LocalRoster.BOT_MODES.has(mode):
 			_bots[team].step(delta, _active_tanks)
 		elif mode == LocalRoster.ControlMode.EXTERNAL:
 			_apply_external_control(tank, team)
@@ -612,17 +355,21 @@ func _step_local(delta: float) -> void:
 			var drive := _read_drive(team)
 			tank.set_drive(drive.x, drive.y)
 		if _pending_fire.has(team):
-			_try_fire(tank)
+			_rules.try_fire(tank)
 	_pending_fire.clear()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _round_finished or _controls_blocked():
+	if _round_finished or hud.guide_is_open() or _controls_blocked():
 		return
 	if GameSession.is_online():
 		var slot := GameSession.local_slot
 		if slot >= 0 and _is_fire_event(event, _controls[slot]):
-			_pending_fire[slot] = true
+			if multiplayer.is_server():
+				_pending_fire[slot] = true
+			elif _guest != null and _guest.can_control(slot):
+				GameSession.fire_player.rpc_id(1, GameSession.epoch, slot)
+				GameSession.flush_gameplay()
 		return
 	for team in _active_teams:
 		if _is_fire_event(event, _controls[team]):
@@ -639,19 +386,21 @@ func _is_fire_event(event: InputEvent, mode: int) -> bool:
 func _step_online(delta: float) -> void:
 	if multiplayer.is_server():
 		if _waiting_for_players:
-			if not GameSession.all_players_ready():
+			if not GameSession.all_players_ready() and Time.get_ticks_msec() < _load_deadline_ms:
 				_clear_automation_controls()
 				_pending_fire.clear()
 				return
 			_waiting_for_players = false
 			hud.set_status("")
+			if not GameSession.all_players_ready():
+				GameSession.replace_unready_players()
 		if not _round_finished:
 			for team in _active_teams:
 				var tank := _team_tanks[team]
 				if tank.health == 0:
 					continue
 				var mode := _controls[team]
-				if mode == LocalRoster.ControlMode.AI and _bots.has(team):
+				if LocalRoster.BOT_MODES.has(mode) and _bots.has(team):
 					_bots[team].step(delta, _active_tanks)
 				elif mode == LocalRoster.ControlMode.EXTERNAL:
 					_apply_external_control(tank, team)
@@ -662,30 +411,23 @@ func _step_online(delta: float) -> void:
 					var drive := _remote_drives[team] if _remote_drive_timeout[team] > 0.0 else Vector2.ZERO
 					tank.set_drive(drive.x, drive.y)
 					if _remote_fire[team] == 1:
-						_try_fire(tank)
+						_rules.try_fire(tank)
 						_remote_fire[team] = 0
-			_publish_snapshot()
-	else:
-		if not _round_finished:
-			var slot := GameSession.local_slot
-			if slot >= 0 and slot < MAX_SLOTS:
-				var drive := _read_drive(slot)
-				GameSession.drive_player.rpc_id(1, GameSession.epoch, slot, drive)
-				if _pending_fire.has(slot) and not _controls_blocked():
-					GameSession.fire_player.rpc_id(1, GameSession.epoch, slot)
+			# 子节点的坦克和弹丸完成本帧运动后，再确认本帧输入。
+			_publish_snapshot.call_deferred()
+	elif not _round_finished and _guest != null and _guest.has_snapshot():
+		_guest.step(delta, _read_drive)
 	_pending_fire.clear()
 
 
 func _apply_external_control(tank: Tank, team: int) -> void:
-	if not is_instance_valid(GameSession.external_agent_server) or _controls_blocked():
-		if is_instance_valid(GameSession.external_agent_server):
-			GameSession.external_agent_server.clear_slot(team)
+	if not is_instance_valid(GameSession.external_agent_server):
 		tank.set_drive(0, 0)
 		return
 	var control: Dictionary = GameSession.external_agent_server.get_control(team)
 	tank.set_drive(float(control.get("throttle", 0.0)), float(control.get("steering", 0.0)))
 	if bool(control.get("fire", false)):
-		_try_fire(tank)
+		_rules.try_fire(tank)
 
 
 func _apply_rl_control(tank: Tank, team: int, delta: float) -> void:
@@ -698,7 +440,7 @@ func _apply_rl_control(tank: Tank, team: int, delta: float) -> void:
 		if tank.health > 0:
 			tank.set_drive(action["throttle"], action["steering"])
 			if _rl_ticks_remaining == GameSession.RL_STEP_TICKS and action["fire"]:
-				_try_fire(tank)
+				_rules.try_fire(tank)
 		return
 	if not is_instance_valid(GameSession.rl_training_server) or _controls_blocked():
 		if is_instance_valid(GameSession.rl_training_server):
@@ -710,38 +452,11 @@ func _apply_rl_control(tank: Tank, team: int, delta: float) -> void:
 		return
 	tank.set_drive(float(control.get("throttle", 0.0)), float(control.get("steering", 0.0)))
 	if bool(control.get("fire", false)):
-		_try_fire(tank)
-
-
-func _try_fire(tank: Tank) -> bool:
-	if tank.health <= 0 or tank.get_fire_cooldown() > 0.0:
-		return false
-	if not GameSession.local_rl_training:
-		return tank.try_fire()
-	var slot := _team_tanks.find(tank)
-	if slot < 0 or not _active_teams.has(slot):
-		return false
-	if _round_ammo[slot] <= 0:
-		_blocked_fire_attempts[slot] += 1
-		return false
-	if not tank.try_fire(true):
-		return false
-	_round_ammo[slot] -= 1
-	return true
+		_rules.try_fire(tank)
 
 
 func request_tank_fire(tank: Tank) -> bool:
-	return _try_fire(tank)
-
-
-func _rl_ammo_exhausted() -> bool:
-	for slot in _active_teams:
-		if _team_tanks[slot].health > 0 and _round_ammo[slot] > 0:
-			return false
-	for projectile: Node in get_tree().get_nodes_in_group("projectiles"):
-		if not projectile.is_queued_for_deletion():
-			return false
-	return true
+	return _rules.try_fire(tank)
 
 
 func _clear_automation_controls() -> void:
@@ -757,11 +472,11 @@ func _set_online_local_drive(tank: Tank, team: int) -> void:
 	var drive := _read_drive(team)
 	tank.set_drive(drive.x, drive.y)
 	if _pending_fire.has(team) and not _controls_blocked():
-		_try_fire(tank)
+		_rules.try_fire(tank)
 
 
 func _read_drive(team: int) -> Vector2:
-	if _controls_blocked() or team < 0 or team >= _controls.size():
+	if hud.guide_is_open() or _controls_blocked() or team < 0 or team >= _controls.size():
 		return Vector2.ZERO
 	var mode := _controls[team]
 	if mode == LocalRoster.ControlMode.MOUSE:
@@ -770,7 +485,7 @@ func _read_drive(team: int) -> Vector2:
 		var turn := wrapf(aim.angle() - tank.global_rotation, -PI, PI)
 		var following := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) \
 				and aim.length_squared() > 400.0
-		var reversing := following and Input.is_physical_key_pressed(KEY_S)
+		var reversing := following and Input.is_physical_key_pressed(KEY_SHIFT)
 		var throttle := (-1.0 if reversing else 1.0) if following else 0.0
 		var steering := clampf(turn * 4.0, -1.0, 1.0) if following else 0.0
 		return Vector2(throttle, steering)
@@ -780,11 +495,14 @@ func _read_drive(team: int) -> Vector2:
 	return Vector2(_axis(keys[1], keys[0]), _axis(keys[2], keys[3]))
 
 
-func receive_remote_drive(slot: int, drive: Vector2) -> void:
+func receive_remote_drive(slot: int, sequence: int, drive: Vector2) -> void:
 	if _round_finished or slot < 0 or slot >= MAX_SLOTS:
 		return
+	if sequence <= _remote_sequences[slot]:
+		return
+	_remote_sequences[slot] = sequence
 	_remote_drives[slot] = drive
-	_remote_drive_timeout[slot] = 0.25
+	_remote_drive_timeout[slot] = GuestPresentation.DRIVE_TIMEOUT
 
 
 func receive_remote_fire(slot: int) -> void:
@@ -796,19 +514,29 @@ func record_tank_distance(tank: Node, distance: float) -> void:
 	GameSession.add_match_stat(_team_tanks.find(tank), 0, distance)
 
 
-func record_tank_shot(tank: Node) -> void:
+func record_tank_shot(tank: Node, bullet: Bullet) -> void:
 	var team := _team_tanks.find(tank)
 	GameSession.add_match_stat(team, 1, 1.0)
 	_combat_audio.play_fire(tank.global_position, team)
 	if GameSession.is_online() and multiplayer.is_server():
-		for peer_id in GameSession.ready_guests():
-			GameSession.show_shot_sound.rpc_id(peer_id, GameSession.epoch, team)
+		_publish_fire.call_deferred(team, bullet)
 
 
-func play_remote_fire_sound(team: int) -> void:
+func _publish_fire(team: int, bullet: Bullet) -> void:
+	if not is_inside_tree() or not GameSession.is_online() or not is_instance_valid(bullet):
+		return
+	# 同一物理帧内发射并命中的弹丸不会进入存活弹丸快照。
+	var instant_hit := bullet.position if bullet.is_queued_for_deletion() else Vector2.INF
+	for peer_id in GameSession.ready_guests():
+		GameSession.show_shot_sound.rpc_id(peer_id, GameSession.epoch, team, instant_hit)
+
+
+func play_remote_fire_sound(team: int, instant_hit: Vector2) -> void:
 	if team < 0 or team >= MAX_SLOTS:
 		return
 	_combat_audio.play_fire(_team_tanks[team].global_position, team)
+	if _guest != null and instant_hit.is_finite():
+		_guest.show_instant_hit(instant_hit)
 
 
 func record_tank_hit(shooter: Node, target: Object, damage: int, projectile_id: int) -> void:
@@ -842,15 +570,7 @@ func record_wall_bounce(shooter: Node) -> void:
 
 
 func can_damage(shooter: Object, target: Object) -> bool:
-	var source_tank := shooter as Tank
-	var target_tank := target as Tank
-	if source_tank == null or target_tank == null:
-		return true
-	if source_tank == target_tank:
-		return true
-	if source_tank.alliance == target_tank.alliance:
-		return GameSession.match_team_damage
-	return true
+	return _rules.can_damage(shooter, target)
 
 
 func _tank_snapshot() -> PackedFloat32Array:
@@ -864,79 +584,28 @@ func _tank_snapshot() -> PackedFloat32Array:
 
 
 func _publish_snapshot() -> void:
+	if _round_finished or not is_inside_tree() or not GameSession.is_online() or not multiplayer.is_server():
+		return
 	var guests := GameSession.ready_guests()
 	if guests.is_empty():
 		return
 	var tanks := _tank_snapshot()
-	var shots := PackedVector2Array()
-	for projectile: Node2D in get_tree().get_nodes_in_group("projectiles"):
+	var shots := {}
+	for projectile: Bullet in get_tree().get_nodes_in_group("projectiles"):
 		if not projectile.is_queued_for_deletion():
-			shots.append(projectile.position)
+			var point := projectile.position
+			var bounce := projectile.last_bounce_position
+			shots[projectile.get_instance_id()] = Vector4(point.x, point.y, bounce.x, bounce.y)
+	var tick := Engine.get_physics_frames()
 	for peer_id in guests:
-		GameSession.show_snapshot.rpc_id(peer_id, GameSession.epoch, tanks, shots)
+		var slot := GameSession.peer_to_slot[peer_id]
+		GameSession.show_snapshot.rpc_id(peer_id, GameSession.epoch, tick, _remote_sequences[slot], tanks, shots)
+	GameSession.flush_gameplay()
 
 
-func apply_snapshot(tanks: PackedFloat32Array, shots: PackedVector2Array) -> void:
-	if _round_finished or tanks.size() != MAX_SLOTS * 4:
-		return
-	_snapshot_history.append({
-		"time": Time.get_ticks_usec() * 0.000001,
-		"tanks": tanks,
-		"shots": shots,
-	})
-	if _snapshot_history.size() > SNAPSHOT_HISTORY_LIMIT:
-		_snapshot_history.pop_front()
-	_update_remote_presentation()
-	_apply_health(tanks)
-
-
-func _apply_health(tanks: PackedFloat32Array) -> void:
-	for team in _active_teams:
-		var tank := _team_tanks[team]
-		tank.take_damage(tank.health - int(tanks[team * 4 + 3]))
-
-
-func _update_remote_presentation() -> void:
-	if _snapshot_history.is_empty():
-		return
-	var target_time := Time.get_ticks_usec() * 0.000001 - SNAPSHOT_INTERPOLATION_DELAY
-	var from: Dictionary = _snapshot_history[0]
-	var to := from
-	for index in range(1, _snapshot_history.size()):
-		var next: Dictionary = _snapshot_history[index]
-		if float(next["time"]) >= target_time:
-			from = _snapshot_history[index - 1]
-			to = next
-			break
-		to = next
-	var duration := float(to["time"]) - float(from["time"])
-	var blend := 1.0
-	if duration > 0.0:
-		blend = clampf((target_time - float(from["time"])) / duration, 0.0, 1.0)
-	var from_tanks: PackedFloat32Array = from["tanks"]
-	var to_tanks: PackedFloat32Array = to["tanks"]
-	for team in range(MAX_SLOTS):
-		var base := team * 4
-		_team_tanks[team].position = Vector2(
-			lerpf(from_tanks[base], to_tanks[base], blend),
-			lerpf(from_tanks[base + 1], to_tanks[base + 1], blend)
-		)
-		_team_tanks[team].rotation = lerp_angle(from_tanks[base + 2], to_tanks[base + 2], blend)
-	var from_shots: PackedVector2Array = from["shots"]
-	var to_shots: PackedVector2Array = to["shots"]
-	_remote_shots = PackedVector2Array()
-	for index in range(to_shots.size()):
-		_remote_shots.append(
-			from_shots[index].lerp(to_shots[index], blend)
-			if index < from_shots.size() else to_shots[index]
-		)
-	if is_instance_valid(_shot_display):
-		_shot_display.queue_redraw()
-
-
-func _draw_remote_shots() -> void:
-	for shot in _remote_shots:
-		_shot_display.draw_circle(shot, 3.0, Color("#292a26"), true, -1.0, true)
+func apply_snapshot(tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: Dictionary) -> void:
+	if _guest != null and not _round_finished:
+		_guest.apply_snapshot(tick, acknowledged, tanks, shots)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -944,27 +613,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if _round_finished and event.physical_keycode == KEY_R:
 		_request_next_round()
-	elif event.physical_keycode == KEY_F1:
-		hud.toggle_guide()
-	elif hud.guide_is_open():
-		if event.physical_keycode == KEY_ESCAPE:
-			hud.toggle_guide()
 	elif event.physical_keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
 		_show_exit_confirm()
 
 
 func _controls_blocked() -> bool:
-	return hud.guide_is_open() or _exit_confirm.visible
+	return _exit_confirm.visible or (hud.guide_is_open() and not GameSession.local_rl_training)
 
 
 func _show_exit_confirm() -> void:
-	_clear_automation_controls()
 	_pending_fire.clear()
 	if not GameSession.is_online():
 		_exit_confirm.dialog_text = "退出后将返回主菜单，当前对局进度会丢失。"
-		_paused_for_exit = true
-		get_tree().paused = true
 	elif multiplayer.is_server():
 		_exit_confirm.dialog_text = "退出后房间将关闭，其他玩家会断开连接。"
 	else:
@@ -973,9 +634,16 @@ func _show_exit_confirm() -> void:
 	_exit_confirm.get_cancel_button().grab_focus()
 
 
-func _resume_after_exit_dialog() -> void:
-	if _paused_for_exit and not _exit_confirm.visible:
-		_paused_for_exit = false
+func _sync_dialog_pause() -> void:
+	if GameSession.is_online() or not is_inside_tree():
+		return
+	if _controls_blocked() and not _paused_for_dialog:
+		_pending_fire.clear()
+		_clear_automation_controls()
+		_paused_for_dialog = true
+		get_tree().paused = true
+	elif _paused_for_dialog and not _controls_blocked():
+		_paused_for_dialog = false
 		get_tree().paused = false
 
 
@@ -987,16 +655,8 @@ func _on_health_changed(remaining: int) -> void:
 	_update_health()
 	if GameSession.local_rl_training or remaining != 0 or (GameSession.is_online() and not multiplayer.is_server()):
 		return
-	if _living_alliances().size() <= 1:
+	if _rules.round_over(get_tree()):
 		_finish_round.call_deferred()
-
-
-func _living_alliances() -> Array[int]:
-	var living: Array[int] = []
-	for slot in _active_teams:
-		if _team_tanks[slot].health > 0 and not living.has(_alliances[slot]):
-			living.append(_alliances[slot])
-	return living
 
 
 func _update_health() -> void:
@@ -1022,18 +682,14 @@ func _finish_round() -> void:
 	for tank in _active_tanks:
 		tank.set_physics_process(false)
 	if GameSession.local_rl_training:
-		for shot in _rl_projectile_states():
+		for shot in _observations.projectile_states():
 			var slot := int(shot["shooter_slot"])
 			if slot >= 0:
 				_rl_unresolved_shots[slot] += 1
 	get_tree().call_group("projectiles", "queue_free")
-	var living_alliances := _living_alliances()
-	var winner := living_alliances[0] if living_alliances.size() == 1 else -1
-	_round_result = "本局平局" if winner < 0 else "%s赢得本局" % LocalRoster.ALLIANCE_NAMES[winner]
+	_round_result = _rules.settle_round()
 	if GameSession.series_active:
-		var series_result := _record_series_result(_round_result, winner)
-		if not GameSession.local_rl_training:
-			_round_result = series_result
+		_update_health()
 	_show_result()
 	if GameSession.is_online():
 		for peer_id in GameSession.ready_guests():
@@ -1052,16 +708,13 @@ func sync_round_result(peer_id: int) -> void:
 
 
 func apply_round_result(result: String, score: Vector4i, stats: PackedFloat32Array, tanks: PackedFloat32Array) -> void:
-	if _round_finished or tanks.size() != MAX_SLOTS * 4:
+	if _guest == null or _round_finished or tanks.size() != MAX_SLOTS * 4:
 		return
 	_round_finished = true
 	_round_result = result
 	GameSession.match_score = score
 	GameSession.match_stats = stats
-	_snapshot_history.clear()
-	_snapshot_history.append({"time": Time.get_ticks_usec() * 0.000001, "tanks": tanks, "shots": PackedVector2Array()})
-	_update_remote_presentation()
-	_apply_health(tanks)
+	_guest.finish(tanks)
 	_update_health()
 	_show_result()
 
@@ -1073,30 +726,6 @@ func _show_result() -> void:
 	hud.show_round_result(_round_result, GameSession.is_online(), series_finished, GameSession.match_score, GameSession.match_stats)
 	if GameSession.is_online():
 		hud.set_next_round_votes(_next_round_votes, GameSession.local_slot)
-
-
-func _record_series_result(result: String, winner: int) -> String:
-	var score := GameSession.match_score
-	if winner >= 0:
-		score[winner] += 1
-		GameSession.match_score = score
-	_update_health()
-	if GameSession.match_round < GameSession.match_rounds:
-		return result
-	var occupied: Array[int] = []
-	for team in _active_teams:
-		if not occupied.has(_alliances[team]):
-			occupied.append(_alliances[team])
-	var leader := -1
-	var best := -1
-	for alliance in occupied:
-		var current := score[alliance]
-		if current > best:
-			best = current
-			leader = alliance
-		elif current == best:
-			leader = -1
-	return "总比分打平" if leader == -1 else "%s赢得对战" % LocalRoster.ALLIANCE_NAMES[leader]
 
 
 func _request_next_round() -> void:
@@ -1135,7 +764,7 @@ func _advance_round() -> void:
 	if not is_inside_tree():
 		return
 	if GameSession.series_active:
-		GameSession.next_round()
+		GameSession.next_round(_rl_next_seed)
 	elif not GameSession.is_online():
 		get_tree().reload_current_scene()
 
@@ -1146,7 +775,7 @@ func _axis(negative: int, positive: int) -> float:
 
 func _exit_tree() -> void:
 	GameSession.reset_runtime_time_scale()
-	if _paused_for_exit:
+	if _paused_for_dialog:
 		get_tree().paused = false
 	if is_instance_valid(GameSession.external_agent_server):
 		GameSession.external_agent_server.detach_arena(self)

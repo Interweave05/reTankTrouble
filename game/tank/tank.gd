@@ -28,6 +28,7 @@ var _steering := 0.0
 var _fire_cooldown := 0.0
 var _actual_velocity := Vector2.ZERO
 var _wall_blocked_distance := 0.0
+var _wall_blocked_seconds := 0.0
 var _wall_contacts := 0
 var _touching_wall := false
 var _hit_progress := 1.0
@@ -98,6 +99,10 @@ func get_wall_contacts() -> int:
 	return _wall_contacts
 
 
+func get_wall_blocked_seconds() -> float:
+	return _wall_blocked_seconds
+
+
 func get_fire_cooldown() -> float:
 	return _fire_cooldown
 
@@ -126,7 +131,7 @@ func try_fire(simulate_manually := false) -> bool:
 	if simulate_manually:
 		bullet.set_physics_process(false)
 	if get_parent().has_method("record_tank_shot"):
-		get_parent().record_tank_shot(self)
+		get_parent().record_tank_shot(self, bullet)
 	bullet.launch(self, _muzzle.global_position, global_transform.x)
 	return true
 
@@ -141,6 +146,15 @@ func simulate_tick(delta: float, measure_wall_contact := false) -> void:
 	if health == 0:
 		return
 	_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
+	var before := position
+	move_drive(delta, measure_wall_contact)
+	var distance := position.distance_to(before)
+	if distance > 0.0 and get_parent().has_method("record_tank_distance"):
+		get_parent().record_tank_distance(self, distance)
+
+
+# 客户端回放未确认输入时只计算运动，不重复结算里程或冷却。
+func move_drive(delta: float, measure_wall_contact := false) -> void:
 	var turn := _steering * max_turn_speed * delta
 	if not is_zero_approx(turn):
 		_turn_query.transform = global_transform.rotated_local(turn) * _hull_collider.transform
@@ -155,14 +169,13 @@ func simulate_tick(delta: float, measure_wall_contact := false) -> void:
 		if collision != null and collision.get_collider() is StaticBody2D:
 			blocked = clampf(collision.get_remainder().dot(motion.normalized()), 0.0, motion.length())
 		_wall_blocked_distance += blocked
+		if blocked > 0.0:
+			_wall_blocked_seconds += delta
 		if blocked > 0.0 and not _touching_wall:
 			_wall_contacts += 1
 		_touching_wall = blocked > 0.0
 	var displacement := position - position_before_move
 	_actual_velocity = displacement / delta
-	var distance := displacement.length()
-	if distance > 0.0 and get_parent().has_method("record_tank_distance"):
-		get_parent().record_tank_distance(self, distance)
 
 
 func _draw() -> void:

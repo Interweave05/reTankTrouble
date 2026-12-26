@@ -9,6 +9,7 @@ const DAMAGE := 1
 var _remaining_life := LIFETIME
 var _bounces_left := MAX_BOUNCES
 var _shooter: PhysicsBody2D
+var last_bounce_position := Vector2.ZERO
 
 
 func launch(shooter: PhysicsBody2D, muzzle_position: Vector2, direction: Vector2) -> void:
@@ -17,10 +18,7 @@ func launch(shooter: PhysicsBody2D, muzzle_position: Vector2, direction: Vector2
 	_shooter = shooter
 	velocity = direction.normalized() * SPEED
 
-	# Sweep from the hull to the muzzle so a barrel touching a wall cannot shoot through it.
-	var impact := move_and_collide(muzzle_position - global_position)
-	if impact:
-		_finish_impact(impact.get_collider())
+	_travel(muzzle_position - global_position)
 
 
 func _physics_process(delta: float) -> void:
@@ -36,7 +34,10 @@ func simulate_tick(delta: float) -> void:
 		queue_free()
 		return
 
-	var remaining := velocity * delta
+	_travel(velocity * delta)
+
+
+func _travel(remaining: Vector2) -> void:
 	while not remaining.is_zero_approx():
 		var impact := move_and_collide(remaining)
 		if impact == null:
@@ -47,6 +48,7 @@ func simulate_tick(delta: float) -> void:
 			return
 
 		_bounces_left -= 1
+		last_bounce_position = position
 		if is_instance_valid(_shooter):
 			remove_collision_exception_with(_shooter)
 		if is_instance_valid(_shooter) and get_parent().has_method("record_wall_bounce"):
@@ -83,8 +85,8 @@ func get_shooter() -> PhysicsBody2D:
 func get_state() -> Dictionary:
 	return {
 		"instance_id": get_instance_id(),
-		"position": [global_position.x, global_position.y],
-		"rotation": global_rotation,
+		"position": [position.x, position.y],
+		"rotation": rotation,
 		"velocity": [velocity.x, velocity.y],
 		"remaining_life": get_remaining_life(),
 		"bounces_left": get_bounces_left(),
