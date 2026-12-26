@@ -5,6 +5,23 @@ const Model := preload("res://arena/opponent_model.gd")
 const BANK_RANGE := 680.0
 const Search := preload("res://arena/nightmare_search.gd")
 
+# 同场 AI 共享物理帧预算；只限制额外搜索，基础动作与紧急避弹始终保留。
+class FrameBudget:
+	var frame := -1
+	var deadline := 0
+	var wall_cache := {}
+	var count := 0
+
+	func begin() -> void:
+		var current := Engine.get_physics_frames()
+		if frame != current:
+			frame = current
+			wall_cache.clear()
+			deadline = Time.get_ticks_usec() + roundi(250000.0 / Engine.physics_ticks_per_second)
+
+
+var _budget: FrameBudget
+var _warmup := 0
 var _search := Search.new()
 var weights := Search.load_weights()
 var _danger: Danger
@@ -31,16 +48,22 @@ var _chance := 0.0
 var _denial := 0.0
 
 
-func _init(tank: Tank, maze: Maze, routes: AStar2D, mode: int, plans: Dictionary) -> void:
+func _init(tank: Tank, maze: Maze, routes: AStar2D, mode: int, plans: Dictionary, budget: FrameBudget = FrameBudget.new()) -> void:
 	super(tank, maze, routes, mode)
 	_aim_gain = 22.0
 	_danger = Danger.new(tank)
 	_plans = plans
+	_budget = budget
+	_danger.wall_cache = budget.wall_cache
+	_warmup = budget.count
+	_scan_left = _warmup * 0.035
+	budget.count += 1
 
 
 func step(delta: float, tanks: Array) -> void:
 	if _tank.health <= 0:
 		return
+	_budget.begin()
 	_check -= delta
 	_search.elapsed += delta
 	_scan_left -= delta
@@ -77,9 +100,20 @@ func step(delta: float, tanks: Array) -> void:
 		_peek_time = 0.0
 	_model = _models[_target]
 	var suggested := _tank.get_drive_command()
-	if _check <= 0.00001 or (_requested and not _permit):
-		_check = 0.05
+	if _warmup > 0:
+		_warmup -= 1
+		_control = suggested
+		if not _requested:
+			return
+	var urgent := _requested or _tank.global_position.distance_squared_to(_target.global_position) < 220.0 * 220.0
+	if not urgent and (_check > 0.05 or _check <= 0.00001):
+		for shot: Bullet in _tank.get_tree().get_nodes_in_group("projectiles"):
+			if shot.global_position.distance_squared_to(_tank.global_position) < 180.0 * 180.0:
+				urgent = true
+				break
+	if _check <= 0.00001 or (urgent and _check > 0.05) or (_requested and not _permit):
 		_decide(tanks, suggested)
+		_check = 0.05 if urgent or _visible or _budget.count == 1 else 0.1
 	var drive := _control
 	if _escape_left > 0.0:
 		drive = suggested
@@ -168,7 +202,8 @@ func _decide(tanks: Array, suggested: Vector2) -> void:
 		_denial = _model.denial(origin, heading, allied_shots)
 		if not _requested and _denial >= 0.5 and _chance >= 0.12 and _tank.health > 1:
 			_requested = _clear_flight(origin, origin + heading * origin.distance_to(_target.global_position))
-	_control = _search.choose(suggested, _rng, _score_plan.bind(suggested))
+	var deadline := _budget.deadline if _budget.count > 1 else 0
+	_control = _search.choose(suggested, _rng, _score_plan.bind(suggested), deadline)
 	_permit = _search.fire
 	_plans[_tank] = {"target": _target, "goal": _goal, "heading": heading, "firing": _requested and _permit}
 
@@ -267,13 +302,19 @@ func _score_plan(sequence: PackedVector2Array, suggested: Vector2) -> Vector2:
 
 # 360° 粗扫；反射一次后角度误差符号翻转，两次后恢复。
 func _try_bank_shot() -> bool:
+	if _bank_target == null and _scan_left > 0.0:
+		return false
 	if _bank_target != _target or _scan_left <= 0.0:
 		_scan_left = 0.2
 		_bank_target = _target
 		_bank_heading = Vector2.ZERO
 		var best := INF
-		for index in range(180):
-			var heading := Vector2.from_angle(index * TAU / 180.0)
+		var samples := 180
+		if _budget.count > 1:
+			var remaining := _budget.deadline - Time.get_ticks_usec()
+			samples = 60 if remaining < 1000 else 120
+		for index in range(samples):
+			var heading := Vector2.from_angle(index * TAU / samples)
 			var start := _tank.global_position
 			var direction := heading
 			var distance := 0.0

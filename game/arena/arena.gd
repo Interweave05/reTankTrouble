@@ -43,6 +43,7 @@ var _active_teams: Array[int] = []
 var _active_tanks: Array[Tank] = []
 var _bots: Dictionary[int, TankAI] = {}
 var _team_plans := {}
+var _ai_budget := NightmareAI.FrameBudget.new()
 var _pending_fire: Dictionary[int, bool] = {}
 var _routes: AStar2D
 var _combat_events: Array[Dictionary] = []
@@ -145,7 +146,7 @@ func _create_bots() -> void:
 		if _bots.has(team):
 			continue
 		if mode == LocalRoster.ControlMode.AI_NIGHTMARE:
-			_bots[team] = NightmareAI.new(_team_tanks[team], _maze, _routes, mode, _team_plans)
+			_bots[team] = NightmareAI.new(_team_tanks[team], _maze, _routes, mode, _team_plans, _ai_budget)
 		elif LocalRoster.BOT_MODES.has(mode) or mode == LocalRoster.ControlMode.RL:
 			_bots[team] = TankAI.new(_team_tanks[team], _maze, _routes, mode)
 

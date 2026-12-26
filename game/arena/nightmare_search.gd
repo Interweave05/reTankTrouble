@@ -49,7 +49,7 @@ func reset() -> void:
 	elapsed = 0.0
 
 
-func choose(suggested: Vector2, rng: RandomNumberGenerator, evaluate: Callable) -> Vector2:
+func choose(suggested: Vector2, rng: RandomNumberGenerator, evaluate: Callable, deadline_usec: int = 0) -> Vector2:
 	_pool.clear()
 	if not _best.is_empty():
 		var shift := mini(Danger.STEPS, floori(elapsed / Danger.DT))
@@ -74,6 +74,8 @@ func choose(suggested: Vector2, rng: RandomNumberGenerator, evaluate: Callable) 
 	for generation in range(2):
 		var parents := _pool.duplicate()
 		for child in range(6):
+			if deadline_usec > 0 and Time.get_ticks_usec() >= deadline_usec:
+				break
 			var sequence: PackedVector2Array = parents[rng.randi_range(0, ELITES - 1)].plan.duplicate()
 			var donor: PackedVector2Array = parents[rng.randi_range(0, ELITES - 1)].plan
 			var cut := rng.randi_range(2, Danger.STEPS - 2)

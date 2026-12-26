@@ -15,6 +15,7 @@ class Segment:
 	var weight: float
 
 
+var wall_cache: Dictionary = {}
 var _tank: Tank
 var _bounds: Rect2
 var slices: Array[Array] = []
@@ -79,7 +80,12 @@ func _trace(start: Vector2, velocity: Vector2, time: float, limit: float,
 	if speed <= 0.0 or start.distance_to(_tank.global_position) > (speed + _tank.max_speed) * limit + 45.0:
 		return
 	while time < limit:
-		var hit := wall_hit(start, velocity / speed, (limit - time) * speed)
+		# 只共享静态墙面的射线结果。友伤、首段豁免与风险仍单车判断。
+		var displacement := velocity * (limit - time)
+		var key := Vector4(start.x, start.y, displacement.x, displacement.y)
+		if not wall_cache.has(key):
+			wall_cache[key] = wall_hit(start, velocity / speed, (limit - time) * speed)
+		var hit: Dictionary = wall_cache[key]
 		var finish := limit if hit.is_empty() else time + start.distance_to(hit.position) / speed
 		if not exempt:
 			var segment := Segment.new()
