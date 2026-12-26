@@ -136,7 +136,7 @@ func _create_bots() -> void:
 	for team in _active_teams:
 		var mode := _controls[team]
 		if (LocalRoster.BOT_MODES.has(mode) or mode == LocalRoster.ControlMode.RL) and not _bots.has(team):
-			_bots[team] = TankAI.new(_team_tanks[team], _maze, _routes)
+			_bots[team] = TankAI.new(_team_tanks[team], _maze, _routes, mode)
 
 
 func external_agent_slots() -> PackedInt32Array:

@@ -3,7 +3,7 @@ extends Control
 const SETTINGS_PATH := "user://settings.cfg"
 const RESOLUTION_CONFIRM_SECONDS := 10
 const DEFAULT_RESOLUTION := Vector2i(960, 755)
-const MAX_RL_PARALLEL_GAMES := 16
+const TrainingLaunch := preload("res://menu/training_launch.gd")
 const WINDOW_RESOLUTIONS := [
 	Vector2i(800, 600), DEFAULT_RESOLUTION, Vector2i(1024, 768),
 	Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1600, 900), Vector2i(1920, 1080),
@@ -131,7 +131,7 @@ func _ready() -> void:
 	else:
 		_update_status(GameSession.status)
 		_show_panel(lan, %Host)
-	_start_rl_training_if_requested.call_deferred()
+	TrainingLaunch.start_if_requested.call_deferred()
 
 
 func _draw() -> void:
@@ -141,87 +141,6 @@ func _draw() -> void:
 	draw_rect(Rect2(103, 88, 12, 5), Color("#438348"))
 	draw_rect(Rect2(854, 602, 32, 22), Color("#ab3d33"))
 	draw_rect(Rect2(843, 610, 12, 5), Color("#ab3d33"))
-
-
-func _start_rl_training_if_requested() -> void:
-	if not _has_user_arg("--rl-training"):
-		return
-	var controls := PackedInt32Array([0, 0, 0, 0])
-	var rl_slots := _rl_int_list_arg("--rl-slots")
-	if rl_slots.is_empty():
-		rl_slots.append(0)
-	for slot in rl_slots:
-		if slot >= 0 and slot < LocalRoster.TEAM_NAMES.size():
-			controls[slot] = LocalRoster.ControlMode.RL
-	var ai_raw := _rl_string_arg("--rl-ai-slots", "")
-	var ai_slots := _rl_int_list_arg("--rl-ai-slots")
-	if ai_raw.is_empty():
-		for candidate in range(LocalRoster.TEAM_NAMES.size()):
-			if not rl_slots.has(candidate):
-				ai_slots.append(candidate)
-	for slot in ai_slots:
-		if slot >= 0 and slot < LocalRoster.TEAM_NAMES.size() and controls[slot] == 0:
-			controls[slot] = LocalRoster.ControlMode.AI
-	var teams := PackedInt32Array([0, 0, 0, 0])
-	var alliance_raw := _rl_string_arg("--rl-alliances", "")
-	if not alliance_raw.is_empty():
-		var alliances := _rl_int_list_arg("--rl-alliances")
-		for slot in range(mini(alliances.size(), teams.size())):
-			teams[slot] = clampi(alliances[slot], 0, LocalRoster.ALLIANCE_NAMES.size() - 1)
-	else:
-		for slot in ai_slots:
-			if slot >= 0 and slot < teams.size():
-				teams[slot] = 1
-	if LocalRoster.team_selection_error(controls, teams) != "":
-		push_warning("强化学习训练启动参数无效：%s" % LocalRoster.team_selection_error(controls, teams))
-		return
-	GameSession.start_local(
-		clampi(_rl_int_arg("--rl-health", 3), 1, 10),
-		1,
-		_rl_bool_arg("--rl-random-maze", true),
-		clampi(_rl_int_arg("--rl-density", 1), 0, 2),
-		_rl_bool_arg("--rl-team-damage", true),
-		controls, teams, true,
-		clampf(_rl_float_arg("--rl-speed", 1.0), 1.0, GameSession.MAX_RL_TIME_SCALE),
-		clampi(_rl_int_arg("--rl-parallel-games", 1), 1, MAX_RL_PARALLEL_GAMES),
-	)
-
-func _has_user_arg(name: String) -> bool:
-	return OS.get_cmdline_user_args().has(name)
-
-
-func _rl_string_arg(name: String, fallback: String) -> String:
-	var prefix := name + "="
-	for argument in OS.get_cmdline_user_args():
-		if argument.begins_with(prefix):
-			return argument.substr(prefix.length())
-	return fallback
-
-
-func _rl_int_arg(name: String, fallback: int) -> int:
-	var raw := _rl_string_arg(name, "")
-	return int(raw) if raw.is_valid_int() else fallback
-
-
-func _rl_float_arg(name: String, fallback: float) -> float:
-	var raw := _rl_string_arg(name, "")
-	return raw.to_float() if raw.is_valid_float() else fallback
-
-
-func _rl_bool_arg(name: String, fallback: bool) -> bool:
-	var raw := _rl_string_arg(name, "").to_lower()
-	if raw.is_empty():
-		return fallback
-	return raw in ["1", "true", "yes", "on"]
-
-
-func _rl_int_list_arg(name: String) -> Array[int]:
-	var result: Array[int] = []
-	for part in _rl_string_arg(name, "").split(",", false):
-		var value := part.strip_edges()
-		if value.is_valid_int():
-			result.append(int(value))
-	return result
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -509,7 +428,8 @@ func _build_rl_role_choices() -> void:
 
 func _set_rl_role_card(row: int, mode: int, alliance: int) -> void:
 	var slot: int = LocalRoster.DISPLAY_ORDER[row]
-	_rl_role_types[row].select(maxi(0, _rl_role_types[row].get_item_index(mode)))
+	var role_mode := LocalRoster.ControlMode.WASD if LocalRoster.is_human_mode(mode) else mode
+	_rl_role_types[row].select(maxi(0, _rl_role_types[row].get_item_index(role_mode)))
 	var player_mode: int = mode
 	if not LocalRoster.is_human_mode(mode):
 		player_mode = LocalRoster.PREFERRED_CONTROLS[slot]
@@ -583,7 +503,7 @@ func _start_rl_match() -> void:
 	GameSession.rl_map_density = %RLDensity.selected
 	GameSession.rl_team_damage = %RLTeamDamage.button_pressed
 	GameSession.rl_time_scale = clampf(float(%RLSpeed.get_selected_id()), 1.0, GameSession.MAX_RL_TIME_SCALE)
-	GameSession.rl_parallel_games = clampi(%RLParallelGames.get_selected_id(), 1, MAX_RL_PARALLEL_GAMES)
+	GameSession.rl_parallel_games = clampi(%RLParallelGames.get_selected_id(), 1, GameSession.MAX_RL_PARALLEL_GAMES)
 	GameSession.rl_controls = controls.duplicate()
 	GameSession.rl_teams = teams.duplicate()
 	GameSession.start_local(
@@ -603,7 +523,8 @@ func _start_rl_match() -> void:
 func _populate_role_type_options(role: OptionButton) -> void:
 	role.clear()
 	role.add_item("空位", LocalRoster.ControlMode.EMPTY)
-	role.add_item("AI", LocalRoster.ControlMode.AI)
+	for mode in LocalRoster.BOT_MODES:
+		role.add_item(LocalRoster.CONTROL_NAMES[mode], mode)
 	role.add_item("玩家", LocalRoster.ControlMode.WASD)
 	role.add_item("外部 AI", LocalRoster.ControlMode.EXTERNAL)
 
@@ -636,7 +557,8 @@ func _role_team_changed(alliance: int, row: int) -> void:
 
 func _set_role_card(row: int, mode: int, team: int) -> void:
 	var slot: int = LocalRoster.DISPLAY_ORDER[row]
-	var role_index := _role_types[row].get_item_index(mode)
+	var role := LocalRoster.ControlMode.WASD if LocalRoster.is_human_mode(mode) else mode
+	var role_index := _role_types[row].get_item_index(role)
 	_role_types[row].select(maxi(0, role_index))
 	var player_mode := mode
 	if not LocalRoster.is_human_mode(mode):
