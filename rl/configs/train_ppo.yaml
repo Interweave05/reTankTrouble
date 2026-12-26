@@ -59,8 +59,8 @@ env:
     enemy_visibility: 0.20
     search_exploration: 0.025
     search_stall: -0.06
+    stall_combat_scale: 0.25
     navigation_grid_size: 48
-    navigation_clearance: 15.0
     bullet_avoidance: 0.90
     bullet_danger: -0.06
     bullet_evaded: 0.35
@@ -87,6 +87,9 @@ training:
   n_steps: 2048
   batch_size: 256
   learning_rate: 0.0001
+  # 这些参数在新训练和 --resume 时都会生效。
+  n_epochs: 5
+  target_kl: 0.02
   gamma: 0.995
   gae_lambda: 0.95
   ent_coef: 0.01

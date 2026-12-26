@@ -21,6 +21,8 @@ def main() -> None:
     parser.add_argument("--episodes", type=int, default=None)
     parser.add_argument("--training-team", type=str.upper, choices=("A", "B", "C", "D"), help="指定 PPO 控制的队伍")
     parser.add_argument("--output", default=None)
+    parser.add_argument("--mode", choices=("both", "deterministic", "stochastic"), default=None)
+    parser.add_argument("--seed", type=int, default=None, help="固定评估场景序列的起始种子")
     parser.add_argument("--no-launch", action="store_true", help="连接已经运行的游戏（默认行为）")
     parser.add_argument("--launch", action="store_true", help="按配置自动启动 Godot 本地对局")
     args = parser.parse_args()
@@ -38,13 +40,22 @@ def main() -> None:
     _resolve_env_paths(env_config)
 
     from stable_baselines3 import PPO
+    from stable_baselines3.common.utils import set_random_seed
 
+    from .metrics import summarize_metrics
     from .multi_env import TankRLMultiEnv
     from .train import _apply_action_slots, _build_env_configs, _read_running_game, _training_slots
 
     default_model = eval_config.get("model_path", "models/ppo_tank_multi.zip")
     model_path = _resolve_path(args.model or default_model)
-    episodes = args.episodes or int(eval_config.get("episodes", 10))
+    episodes = args.episodes if args.episodes is not None else int(eval_config.get("episodes", 10))
+    base_seed = args.seed if args.seed is not None else int(eval_config.get("seed", 10000))
+    if episodes < 1 or base_seed < 0 or base_seed + episodes - 1 > 2147483647:
+        raise ValueError("评估局数必须为正数，场景种子必须在 0..2147483647 范围内。")
+    mode = args.mode or eval_config.get("mode", "both")
+    if mode not in {"both", "deterministic", "stochastic"}:
+        raise ValueError("未知评估模式。")
+    modes = ("deterministic", "stochastic") if mode == "both" else (mode,)
     output_path = _resolve_path(args.output or eval_config.get("output", "evaluation.json"))
     launch_game = bool(env_config.get("launch_game", False))
     running_welcome = {} if launch_game else _read_running_game(env_config)
@@ -60,35 +71,58 @@ def main() -> None:
     records: list[dict[str, Any]] = []
     try:
         model = PPO.load(str(model_path), env=env, device=eval_config.get("device", "auto"))
-        for episode in range(episodes):
-            observation, _ = env.reset(seed=episode)
-            total_reward = 0.0
-            steps = 0
-            terminated = False
-            truncated = False
-            while not (terminated or truncated):
-                action, _ = model.predict(observation, deterministic=True)
-                observation, reward, terminated, truncated, info = env.step(action)
-                total_reward += float(reward)
-                steps += 1
-            state = env.last_state or {}
-            match = state.get("match", {})
-            records.append({
-                "episode": episode + 1,
-                "steps": steps,
-                "return": total_reward,
-                "round": match.get("round"),
-                "round_result": match.get("round_result", ""),
-                "scores": match.get("scores", []),
-                "statistics": match.get("statistics", []),
-                "terminated": terminated,
-                "truncated": truncated,
-            })
-            print(json.dumps(records[-1], ensure_ascii=False))
+        for policy_mode in modes:
+            for episode in range(episodes):
+                scenario_seed = base_seed + episode
+                set_random_seed(scenario_seed)
+                observation, _ = env.reset(seed=scenario_seed)
+                actual_seed = int((env.last_state or {}).get("match", {}).get("map_seed", -1))
+                if actual_seed != scenario_seed:
+                    raise RuntimeError("游戏未应用评估种子，请重新启动更新后的 Godot 游戏。")
+                total_reward = 0.0
+                steps = 0
+                terminated = False
+                truncated = False
+                while not (terminated or truncated):
+                    action, _ = model.predict(observation, deterministic=policy_mode == "deterministic")
+                    observation, reward, terminated, truncated, info = env.step(action)
+                    total_reward += float(reward)
+                    steps += 1
+                state = env.last_state or {}
+                match = state.get("match", {})
+                records.append({
+                    "mode": policy_mode,
+                    "seed": scenario_seed,
+                    "map_seed": match.get("map_seed"),
+                    "episode": episode + 1,
+                    "steps": steps,
+                    "return": total_reward,
+                    "round": match.get("round"),
+                    "scores": match.get("scores", []),
+                    "round_result": match.get("round_result", ""),
+                    "statistics": match.get("statistics", []),
+                    "behavior_metrics": info.get("behavior_metrics", {}),
+                    "terminated": terminated,
+                    "truncated": truncated,
+                })
+                print(json.dumps(records[-1], ensure_ascii=False))
+        summaries = {}
+        for policy_mode in modes:
+            selected = [item for item in records if item["mode"] == policy_mode]
+            summaries[policy_mode] = {
+                "episodes": len(selected),
+                "mean_return": sum(item["return"] for item in selected) / len(selected),
+                "mean_steps": sum(item["steps"] for item in selected) / len(selected),
+                "metrics": summarize_metrics(item["behavior_metrics"] for item in selected),
+            }
         summary = {
-            "episodes": episodes,
-            "mean_return": sum(item["return"] for item in records) / max(1, len(records)),
-            "mean_steps": sum(item["steps"] for item in records) / max(1, len(records)),
+            "episodes": len(records),
+            "mean_return": sum(item["return"] for item in records) / len(records),
+            "mean_steps": sum(item["steps"] for item in records) / len(records),
+            "model": str(model_path),
+            "scenario_seeds": list(range(base_seed, base_seed + episodes)),
+            "game_config": env.training_config,
+            "modes": summaries,
             "records": records,
         }
         output_path.parent.mkdir(parents=True, exist_ok=True)

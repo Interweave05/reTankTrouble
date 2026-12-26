@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import copy
+import math
 import sys
 import time
 from collections import deque
 from contextlib import ExitStack
 from functools import partial
+from tempfile import mkdtemp
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +51,7 @@ def main() -> None:
     config = _load_yaml(config_path)
     env_config = copy.deepcopy(config.get("env", {}))
     training_config = copy.deepcopy(config.get("training", {}))
+    _ppo_parameters(training_config, explicit_only=True)
     if args.launch:
         env_config["launch_game"] = True
     elif args.no_launch:
@@ -116,10 +119,12 @@ def main() -> None:
 
         policy_kwargs = {"net_arch": [256, 256, 128]}
         if args.resume:
+            overrides = _ppo_parameters(training_config, explicit_only=True)
             model = PPO.load(
                 str(_resolve_path(args.resume)),
                 env=env,
                 device=training_config.get("device", "auto"),
+                **overrides,
             )
             model.tensorboard_log = tensorboard_log
             reset_num_timesteps = False
@@ -127,13 +132,7 @@ def main() -> None:
             model = PPO(
                 training_config.get("policy", "MlpPolicy"),
                 env,
-                learning_rate=float(training_config.get("learning_rate", 3e-4)),
-                n_steps=int(training_config.get("n_steps", 2048)),
-                batch_size=int(training_config.get("batch_size", 256)),
-                gamma=float(training_config.get("gamma", 0.995)),
-                gae_lambda=float(training_config.get("gae_lambda", 0.95)),
-                ent_coef=float(training_config.get("ent_coef", 0.01)),
-                clip_range=float(training_config.get("clip_range", 0.2)),
+                **_ppo_parameters(training_config),
                 policy_kwargs=policy_kwargs,
                 tensorboard_log=tensorboard_log,
                 device=training_config.get("device", "auto"),
@@ -142,14 +141,23 @@ def main() -> None:
             )
             reset_num_timesteps = True
 
+        print("实际 PPO 参数", {
+            key: getattr(model, key) for key in (
+                "learning_rate", "n_steps", "batch_size", "n_epochs", "target_kl",
+                "gamma", "gae_lambda", "ent_coef",
+            )
+        })
         env.seed(seed)
         checkpoint_every = int(training_config.get("checkpoint_every", 50000))
         callbacks: list[BaseCallback] = [TrainingProgressCallback(), BehaviorMetricsCallback()]
         if checkpoint_every > 0:
+            run_prefix = time.strftime("%Y%m%d-%H%M%S-")
+            checkpoint_dir = mkdtemp(prefix=run_prefix, dir=model_path.parent)
+            print(f"本次训练检查点目录：{checkpoint_dir}")
             callbacks.append(CheckpointCallback(
                 save_freq=max(1, (checkpoint_every + parallel_envs - 1) // parallel_envs),
-                save_path=str(model_path.parent),
-                name_prefix=model_name,
+                save_path=checkpoint_dir,
+                name_prefix=model_path.stem,
                 save_replay_buffer=False,
                 save_vecnormalize=False,
             ))
@@ -221,7 +229,38 @@ class BehaviorMetricsCallback(BaseCallback):
 
     def _on_rollout_end(self) -> None:
         for metric, value in summarize_metrics(self.recent_episodes).items():
-            self.logger.record(f"behavior/{metric}", value)
+            namespace = "" if metric.startswith(("reward_sum/", "reward_triggers/")) else "behavior/"
+            self.logger.record(f"{namespace}{metric}", value)
+
+
+def _ppo_parameters(config: dict[str, Any], *, explicit_only: bool = False) -> dict[str, Any]:
+    defaults = {
+        "learning_rate": 3e-4, "n_steps": 2048, "batch_size": 256,
+        "n_epochs": 10, "gamma": .995, "gae_lambda": .95,
+        "ent_coef": .01, "clip_range": .2, "target_kl": None,
+    }
+    values = {}
+    for key, default in defaults.items():
+        if explicit_only and key not in config:
+            continue
+        raw = config.get(key, default)
+        if key == "target_kl" and raw is None:
+            values[key] = None
+            continue
+        value = float(raw)
+        if not math.isfinite(value):
+            raise ValueError(f"{key} 必须为有限数值。")
+        if key in {"n_steps", "batch_size", "n_epochs"}:
+            if value < 1 or not value.is_integer():
+                raise ValueError(f"{key} 必须为正整数。")
+            value = int(value)
+        elif key in {"gamma", "gae_lambda"}:
+            if not 0 <= value <= 1:
+                raise ValueError(f"{key} 必须在 0..1 范围内。")
+        elif value < 0 or (key != "ent_coef" and value == 0):
+            raise ValueError(f"{key} 超出有效范围。")
+        values[key] = value
+    return values
 
 
 class TrainingProgressCallback(BaseCallback):

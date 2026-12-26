@@ -38,11 +38,11 @@ env:
     death: -3.0
     enemy_approach: 0.85
     enemy_approach_clip: 0.08
-    enemy_visibility: 0.12
+    enemy_visibility: 0.20
     search_exploration: 0.025
     search_stall: -0.06
+    stall_combat_scale: 0.25
     navigation_grid_size: 48
-    navigation_clearance: 15.0
     bullet_avoidance: 0.90
     bullet_danger: -0.06
     bullet_evaded: 0.35
@@ -63,6 +63,9 @@ env:
     time: -0.0002
 
 evaluation:
+  # 每种模式使用相同地图、出生点和内置 AI 随机序列。
+  mode: both
+  seed: 10000
   model_path: models/ppo_tank_multi.zip
   episodes: 10
   output: logs/evaluation.json
