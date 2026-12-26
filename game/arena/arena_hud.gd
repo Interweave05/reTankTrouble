@@ -4,7 +4,7 @@ signal next_round_requested
 
 const LocalRoster := preload("res://arena/local_roster.gd")
 const TankPortrait := preload("res://arena/tank_portrait.gd")
-const SUMMARY_ROWS := ["统计项目", "移动距离", "发射弹丸", "命中弹丸", "命中率", "造成伤害", "墙面反弹"]
+const SUMMARY_ROWS := ["统计项目", "移动距离", "发射弹丸", "命中敌方", "命中率", "对敌伤害", "墙面反弹"]
 
 @onready var guide: Panel = $Guide
 @onready var _advance: Button = $RoundResult/Card/Advance

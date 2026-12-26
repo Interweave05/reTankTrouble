@@ -580,8 +580,13 @@ func record_tank_hit(shooter: Node, target: Object, damage: int, projectile_id: 
 	var shooter_tank := shooter as Tank
 	var target_tank := target as Tank
 	var health_before := target_tank.health if target_tank != null else 0
-	GameSession.add_match_stat(team, 2, 1.0)
-	GameSession.add_match_stat(team, 3, damage)
+	damage = clampi(damage, 0, health_before)
+	if damage == 0 or shooter_tank == null:
+		return
+	# 结算只统计敌方，训练事件仍需区分自伤、友伤和敌伤。
+	if shooter_tank.alliance != target_tank.alliance:
+		GameSession.add_match_stat(team, 2, 1.0)
+		GameSession.add_match_stat(team, 3, damage)
 	_combat_event_id += 1
 	_combat_events.append({
 		"id": _combat_event_id,
@@ -590,11 +595,11 @@ func record_tank_hit(shooter: Node, target: Object, damage: int, projectile_id: 
 		"physics_tick": _rl_simulation_tick if GameSession.local_rl_training else Engine.get_physics_frames(),
 		"shooter_slot": team,
 		"target_slot": target_team,
-		"shooter_alliance": shooter_tank.alliance if shooter_tank != null else -1,
-		"target_alliance": target_tank.alliance if target_tank != null else -1,
+		"shooter_alliance": shooter_tank.alliance,
+		"target_alliance": target_tank.alliance,
 		"damage": damage,
 		"target_health_before": health_before,
-		"lethal": target_tank != null and health_before > 0 and damage >= health_before,
+		"lethal": damage >= health_before,
 	})
 	while _combat_events.size() > MAX_COMBAT_EVENTS:
 		_combat_events.pop_front()
