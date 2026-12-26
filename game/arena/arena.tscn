@@ -13,7 +13,6 @@ script = ExtResource("1_arena")
 [node name="Maze" type="Node2D" parent="." unique_id=1515461594]
 position = Vector2(30, 24)
 script = ExtResource("2_maze")
-wall_points = PackedVector2Array(200, 0, 200, 100, 700, 0, 700, 100, 400, 100, 500, 100, 300, 100, 300, 200, 600, 100, 600, 200, 200, 200, 300, 200, 600, 200, 700, 200, 0, 300, 200, 300, 400, 300, 500, 300, 700, 300, 900, 300, 200, 500, 200, 600, 700, 500, 700, 600, 400, 500, 500, 500, 300, 400, 300, 500, 600, 400, 600, 500, 200, 400, 300, 400, 600, 400, 700, 400)
 
 [node name="GreenTank" parent="." unique_id=2073506635 instance=ExtResource("3_tank")]
 position = Vector2(80, 274)

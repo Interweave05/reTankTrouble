@@ -383,7 +383,7 @@ text = "返回主菜单"
 unique_name_in_owner = true
 visible = false
 offset_left = 96.0
-offset_top = 178.0
+offset_top = 52.0
 offset_right = 864.0
 offset_bottom = 713.0
 theme_override_constants/separation = 10
@@ -427,11 +427,13 @@ text = "地图"
 custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
 size_flags_horizontal = 3
-item_count = 2
+item_count = 3
 popup/item_0/text = "经典地图"
 popup/item_0/id = 0
 popup/item_1/text = "每局随机迷宫"
 popup/item_1/id = 1
+popup/item_2/text = "左右对称迷宫"
+popup/item_2/id = 2
 
 [node name="map_densityLabel" type="Label" parent="LocalSetup/Rules"]
 layout_mode = 2
@@ -536,7 +538,41 @@ theme_override_icons/checked = ExtResource("2_switch_on")
 theme_override_icons/unchecked = ExtResource("3_switch_off")
 text = "允许"
 
-[node name="ResetRules" type="Button" parent="LocalSetup/Rules"]
+[node name="SeedLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "首局种子"
+
+[node name="map_seed" type="SpinBox" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Preview" type="HBoxContainer" parent="LocalSetup"]
+layout_mode = 2
+theme_override_constants/separation = 24
+alignment = 1
+
+[node name="MapPreview" type="Control" parent="LocalSetup/Preview"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 120)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="MapHint" type="Label" parent="LocalSetup/Preview"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+
+[node name="ShuffleMap" type="Button" parent="LocalSetup/Preview"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(108, 40)
+layout_mode = 2
+size_flags_vertical = 4
+text = "换一张"
+
+[node name="ResetRules" type="Button" parent="LocalSetup/Preview"]
+custom_minimum_size = Vector2(108, 40)
+size_flags_vertical = 4
 unique_name_in_owner = true
 layout_mode = 2
 text = "恢复默认"

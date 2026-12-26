@@ -1,5 +1,6 @@
 extends Control
 
+const Maze := preload("res://arena/maze.gd")
 const MatchSettings := preload("res://arena/match_settings.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 const RESOLUTION_CONFIRM_SECONDS := 10
@@ -97,6 +98,10 @@ func _ready() -> void:
 			field.step = limits[2]
 	rule_grid.get_node("random_maze").item_selected.connect(_update_density_option)
 	rule_grid.get_node("seconds").value_changed.connect(_update_protection_limit)
+	%MapPreview.draw.connect(_draw_preview)
+	%ShuffleMap.pressed.connect(_shuffle_map)
+	rule_grid.get_node("map_density").item_selected.connect(func(_index): %MapPreview.queue_redraw())
+	rule_grid.get_node("map_seed").value_changed.connect(func(_value): %MapPreview.queue_redraw())
 	%ResetRules.pressed.connect(_display_rules.bind(MatchSettings.DEFAULTS, true))
 	%RLMap.item_selected.connect(_update_rl_density_option)
 	_local_role_draft = GameSession.local_controls.duplicate()
@@ -170,7 +175,7 @@ func _show_panel(panel: Control, focus: Control) -> void:
 	join_setup.visible = panel == join_setup
 	settings.visible = panel == settings
 	%RLTraining.visible = panel == home
-	$Title.visible = panel != rl_setup
+	$Title.visible = panel != rl_setup and panel != local_setup
 	focus.grab_focus()
 
 
@@ -265,7 +270,10 @@ func _load_room_rules() -> void:
 
 func _display_rules(rules: Dictionary, editable: bool) -> void:
 	%ResetRules.disabled = not editable
+	rule_grid.get_node("map_seed").min_value = 0
 	for key in MatchSettings.DEFAULTS:
+		if key == "symmetric":
+			continue
 		var field := rule_grid.get_node(key)
 		if field is SpinBox:
 			field.editable = editable
@@ -276,18 +284,26 @@ func _display_rules(rules: Dictionary, editable: bool) -> void:
 		elif field is CheckButton:
 			field.disabled = not editable
 			field.set_pressed_no_signal(rules[key])
-	_update_density_option(int(rules.random_maze))
+	if rules.random_maze and rules.symmetric:
+		rule_grid.get_node("random_maze").select(2)
+	_update_density_option(rule_grid.get_node("random_maze").selected)
 
 
 func _start_match() -> void:
 	var rules := {}
 	for key in MatchSettings.DEFAULTS:
+		if key == "symmetric":
+			continue
 		var field := rule_grid.get_node(key)
 		if field is SpinBox:
 			field.apply()
 			rules[key] = field.value
 		elif field is OptionButton:
-			rules[key] = field.selected == 1 if key == "random_maze" else field.selected
+			if key == "random_maze":
+				rules[key] = field.selected > 0
+				rules.symmetric = field.selected == 2
+			else:
+				rules[key] = field.selected
 		elif field is CheckButton:
 			rules[key] = field.button_pressed
 	if _showing_room_rules:
@@ -683,7 +699,35 @@ func _update_protection_limit(seconds: float) -> void:
 
 
 func _update_density_option(map_index: int) -> void:
-	rule_grid.get_node("map_density").disabled = map_index == 0 or rule_grid.get_node("random_maze").disabled
+	var editable: bool = map_index != 0 and not rule_grid.get_node("random_maze").disabled
+	rule_grid.get_node("map_density").disabled = not editable
+	var seed_field := rule_grid.get_node("map_seed") as SpinBox
+	seed_field.editable = editable
+	if editable and seed_field.value == 0:
+		_shuffle_map()
+	seed_field.min_value = 1 if editable else 0
+	%ShuffleMap.disabled = not editable
+	%MapHint.text = "首局预览\n后续每局种子加 1" if map_index > 0 else "经典地图\n固定布局"
+	%MapPreview.queue_redraw()
+
+
+func _shuffle_map() -> void:
+	rule_grid.get_node("map_seed").value = randi_range(1, 2147483647)
+
+
+func _draw_preview() -> void:
+	var maze := Maze.new()
+	var mode: int = rule_grid.get_node("random_maze").selected
+	if mode > 0:
+		maze.randomize_layout(int(rule_grid.get_node("map_seed").value),
+			rule_grid.get_node("map_density").selected, true, mode == 2)
+	var preview: Control = %MapPreview
+	var ratio := preview.size / maze.size
+	var points := maze.all_wall_points()
+	preview.draw_rect(Rect2(Vector2.ZERO, preview.size), Maze.FLOOR_COLOR)
+	for index in range(0, points.size(), 2):
+		preview.draw_line(points[index] * ratio, points[index + 1] * ratio, Maze.WALL_COLOR, 2.0)
+	maze.free()
 
 
 func _show_join_setup() -> void:

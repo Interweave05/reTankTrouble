@@ -16,7 +16,17 @@ const WALL_COUNT_RANGES := [Vector2i(10, 16), Vector2i(20, 26), Vector2i(32, 38)
 		wall_width = value
 		queue_redraw()
 # Every consecutive pair describes one straight wall.
-@export var wall_points := PackedVector2Array():
+@export var wall_points := PackedVector2Array([
+	Vector2(200, 0), Vector2(200, 100), Vector2(700, 0), Vector2(700, 100),
+	Vector2(400, 100), Vector2(500, 100), Vector2(300, 100), Vector2(300, 200),
+	Vector2(600, 100), Vector2(600, 200), Vector2(200, 200), Vector2(300, 200),
+	Vector2(600, 200), Vector2(700, 200), Vector2(0, 300), Vector2(200, 300),
+	Vector2(400, 300), Vector2(500, 300), Vector2(700, 300), Vector2(900, 300),
+	Vector2(200, 500), Vector2(200, 600), Vector2(700, 500), Vector2(700, 600),
+	Vector2(400, 500), Vector2(500, 500), Vector2(300, 400), Vector2(300, 500),
+	Vector2(600, 400), Vector2(600, 500), Vector2(200, 400), Vector2(300, 400),
+	Vector2(600, 400), Vector2(700, 400),
+]):
 	set(value):
 		wall_points = value
 		queue_redraw()
@@ -24,7 +34,7 @@ const WALL_COUNT_RANGES := [Vector2i(10, 16), Vector2i(20, 26), Vector2i(32, 38)
 var _drive_clearance: Array[Rect2] = []
 
 
-func randomize_layout(layout_seed: int, density: int = 1) -> void:
+func randomize_layout(layout_seed: int, density: int = 1, prefer_loops := true, symmetric := false) -> void:
 	# Grid cells are the clear spaces. Wall keys occupy the edges between them.
 	var cell_size := size / Vector2(GRID_SIZE)
 	var candidates: Array[Vector2i] = []
@@ -35,6 +45,8 @@ func randomize_layout(layout_seed: int, density: int = 1) -> void:
 				candidates.append(center + Vector2i.RIGHT)
 			if y + 1 < GRID_SIZE.y:
 				candidates.append(center + Vector2i.DOWN)
+	if symmetric:
+		candidates = candidates.filter(func(edge: Vector2i) -> bool: return edge.x <= GRID_SIZE.x)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = layout_seed
 	for index in range(candidates.size() - 1, 0, -1):
@@ -47,18 +59,51 @@ func randomize_layout(layout_seed: int, density: int = 1) -> void:
 	var wall_count: Vector2i = WALL_COUNT_RANGES[clampi(density, 0, WALL_COUNT_RANGES.size() - 1)]
 	var target := rng.randi_range(wall_count.x, wall_count.y)
 	var points := PackedVector2Array()
-	for edge in candidates:
-		edges[edge] = true
-		if not _grid_is_connected(edges):
-			edges.erase(edge)
+	# 优先保留环路。高密度下仅在无法凑足墙数时才允许形成死胡同。
+	var first_pass := candidates.size()
+	var index := 0
+	while index < candidates.size():
+		var edge := candidates[index]
+		index += 1
+		var group: Array[Vector2i] = [edge]
+		if symmetric and edge.x < GRID_SIZE.x:
+			group.append(Vector2i(2 * GRID_SIZE.x - edge.x, edge.y))
+		if edges.size() + group.size() > target:
 			continue
-
-		var half_wall := Vector2.DOWN if edge.x % 2 == 0 else Vector2.RIGHT
-		points.append((Vector2(edge) - half_wall) * cell_size * 0.5)
-		points.append((Vector2(edge) + half_wall) * cell_size * 0.5)
+		var retry := false
+		for side in group:
+			if prefer_loops and index <= first_pass and _creates_dead_end(side, edges):
+				retry = true
+				break
+			edges[side] = true
+		if retry or not _grid_is_connected(edges):
+			for side in group:
+				edges.erase(side)
+			if retry:
+				candidates.append(edge)
+			continue
+		for side in group:
+			var half_wall := Vector2.DOWN if side.x % 2 == 0 else Vector2.RIGHT
+			points.append((Vector2(side) - half_wall) * cell_size * 0.5)
+			points.append((Vector2(side) + half_wall) * cell_size * 0.5)
 		if edges.size() == target:
 			break
 	wall_points = points
+
+
+func _creates_dead_end(edge: Vector2i, edges: Dictionary) -> bool:
+	var axis := Vector2i.RIGHT if edge.x % 2 == 0 else Vector2i.DOWN
+	for center: Vector2i in [edge - axis, edge + axis]:
+		var exits := 0
+		for direction: Vector2i in DIRECTIONS:
+			var side := center + direction
+			if side.x <= 0 or side.y <= 0 or side.x >= 2 * GRID_SIZE.x or side.y >= 2 * GRID_SIZE.y:
+				continue
+			if side != edge and not edges.has(side):
+				exits += 1
+		if exits < 2:
+			return true
+	return false
 
 
 func build_routes(tank_radius: float) -> AStar2D:

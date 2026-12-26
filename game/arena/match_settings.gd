@@ -2,7 +2,7 @@ extends RefCounted
 
 const DEFAULTS := {
 	"health": 3, "rounds": 3,
-	"random_maze": false, "map_density": 1,
+	"random_maze": false, "map_density": 1, "symmetric": false, "map_seed": 0,
 	"seconds": 180, "protection": 0,
 	"ammo": 0, "active_limit": 0,
 	"bounces": 2, "lifetime": 3.0,
@@ -12,6 +12,7 @@ const DEFAULTS := {
 
 # 最小值、最大值、步长。菜单与网络接收端共用同一份边界。
 const RANGES := {
+	"map_seed": [0, 2147483647, 1],
 	"health": [1, 10, 1], "rounds": [1, 15, 1], "map_density": [0, 2, 1],
 	"seconds": [0, 600, 1], "protection": [0, 3, 1],
 	"ammo": [0, 999, 1], "active_limit": [0, 10, 1],

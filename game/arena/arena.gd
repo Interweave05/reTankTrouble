@@ -85,7 +85,8 @@ func _enter_tree() -> void:
 	_rules.ammo_changed.connect(_update_health)
 	if GameSession.series_active and GameSession.match_rules.random_maze:
 		var maze: Maze = $Maze
-		maze.randomize_layout(GameSession.maze_seed, GameSession.match_rules.map_density)
+		maze.randomize_layout(GameSession.maze_seed, GameSession.match_rules.map_density,
+			not GameSession.local_rl_training, GameSession.match_rules.symmetric)
 
 
 func _ready() -> void:
@@ -274,6 +275,18 @@ func _randomize_spawns(routes: AStar2D) -> void:
 			available.append(id)
 	if available.size() < _active_tanks.size():
 		return
+	if not GameSession.local_rl_training:
+		var spawns := _choose_random_spawns(routes, available, rng)
+		for i in range(spawns.size()):
+			_place_random_tank(_active_tanks[i], routes, spawns[i], rng)
+			if GameSession.match_rules.symmetric:
+				var opposite := _mirror_cell(spawns[i])
+				var partner := spawns.find(opposite)
+				if partner >= 0 and partner < i:
+					_active_tanks[i].global_rotation = PI - _active_tanks[partner].global_rotation
+		return
+
+	# 保留训练种子对应的原始抽样顺序。
 	var placed := PackedVector2Array()
 	for tank in _active_tanks:
 		var spaced: Array[int] = []
@@ -289,12 +302,96 @@ func _randomize_spawns(routes: AStar2D) -> void:
 		var choices := available if spaced.is_empty() else spaced
 		var id := choices[rng.randi_range(0, choices.size() - 1)]
 		available.erase(id)
-		tank.global_position = routes.get_point_position(id)
+		_place_random_tank(tank, routes, id, rng)
 		placed.append(tank.global_position)
-		var exits := routes.get_point_connections(id)
-		exits.sort()
-		var exit_id := exits[rng.randi_range(0, exits.size() - 1)]
-		tank.global_rotation = tank.global_position.angle_to_point(routes.get_point_position(exit_id))
+
+
+func _place_random_tank(tank: Tank, routes: AStar2D, id: int, rng: RandomNumberGenerator) -> void:
+	tank.global_position = routes.get_point_position(id)
+	var exits := routes.get_point_connections(id)
+	exits.sort()
+	var exit_id := exits[rng.randi_range(0, exits.size() - 1)]
+	tank.global_rotation = tank.global_position.angle_to_point(routes.get_point_position(exit_id))
+
+
+func _mirror_cell(id: int) -> int:
+	return id + Maze.GRID_SIZE.x - 1 - 2 * (id % Maze.GRID_SIZE.x)
+
+
+func _choose_random_spawns(routes: AStar2D, available: Array[int], rng: RandomNumberGenerator) -> Array[int]:
+	var pool := available.filter(func(id: int) -> bool: return routes.get_point_connections(id).size() >= 2)
+	if pool.size() < _active_tanks.size():
+		pool = available.duplicate()
+	var mirrored: bool = GameSession.match_rules.symmetric and _active_tanks.size() % 2 == 0
+	var order: Array[int] = []
+	if mirrored:
+		# 同队优先占据同侧，另一侧使用完全镜像的格子。
+		var squads := {}
+		for i in range(_active_tanks.size()):
+			var team := _active_tanks[i].alliance
+			if not squads.has(team):
+				squads[team] = []
+			squads[team].append(i)
+		var groups := squads.values()
+		groups.sort_custom(func(a: Array, b: Array) -> bool: return a.size() > b.size())
+		for group in groups:
+			order.append_array(group)
+		if rng.randi() % 2 == 1:
+			order.reverse()
+		pool = pool.filter(func(id: int) -> bool: return id % Maze.GRID_SIZE.x < (Maze.GRID_SIZE.x >> 1))
+	var walls := _maze.all_wall_points()
+	var best: Array[int] = []
+	var best_score := -INF
+	var diagonal := _maze.size.length()
+	# 成组比较，避免前几辆车占完好位置后，最后一辆被迫贴脸出生。
+	for attempt in range(1024):
+		if attempt >= 64 and best_score >= PREFERRED_SPAWN_GAP:
+			break
+		var ids: Array[int] = []
+		ids.resize(_active_tanks.size())
+		var picks := ids.size() >> 1 if mirrored else ids.size()
+		for i in range(picks):
+			var pick := rng.randi_range(i, pool.size() - 1)
+			var id: int = pool[pick]
+			pool[pick] = pool[i]
+			pool[i] = id
+			if mirrored:
+				ids[order[i]] = id
+				ids[order[i + picks]] = _mirror_cell(id)
+			else:
+				ids[i] = id
+		var gap := diagonal
+		var exposed := 0
+		var ally_spread := 0.0
+		var min_exits := 4
+		var max_exits := 0
+		for i in range(ids.size()):
+			var exits := routes.get_point_connections(ids[i]).size()
+			min_exits = mini(min_exits, exits)
+			max_exits = maxi(max_exits, exits)
+			var point := _maze.to_local(routes.get_point_position(ids[i]))
+			for j in range(i):
+				var other := _maze.to_local(routes.get_point_position(ids[j]))
+				if _active_tanks[i].alliance == _active_tanks[j].alliance:
+					ally_spread = maxf(ally_spread, point.distance_to(other))
+					continue
+				gap = minf(gap, point.distance_to(other))
+				if not _wall_between(point, other, walls):
+					exposed += 1
+		var score := gap - exposed * diagonal - ally_spread * 0.35 - (max_exits - min_exits) * 45.0
+		if gap < PREFERRED_SPAWN_GAP:
+			score -= (MAX_SLOTS * (MAX_SLOTS - 1) * 0.5 + 1.0) * diagonal
+		if score > best_score:
+			best = ids
+			best_score = score
+	return best
+
+
+func _wall_between(a: Vector2, b: Vector2, walls: PackedVector2Array) -> bool:
+	for index in range(0, walls.size(), 2):
+		if Geometry2D.segment_intersects_segment(a, b, walls[index], walls[index + 1]) != null:
+			return true
+	return false
 
 
 func _place_classic_spawns(routes: AStar2D, rng: RandomNumberGenerator) -> void:

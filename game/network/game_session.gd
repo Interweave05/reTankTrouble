@@ -158,7 +158,10 @@ func next_round(training_seed: int = -1) -> void:
 			_reset_match_stats()
 		else:
 			match_round += 1
-		maze_seed = training_seed if local_rl_training and training_seed >= 0 else randi()
+		if local_rl_training and training_seed >= 0:
+			maze_seed = training_seed
+		else:
+			maze_seed = _round_seed()
 		if local_rl_training and training_seed >= 0:
 			match_round = 1
 			match_score = Vector4i.ZERO
@@ -206,7 +209,13 @@ func _reset_series() -> void:
 	match_round = 1
 	match_score = Vector4i.ZERO
 	_reset_match_stats()
-	maze_seed = randi()
+	maze_seed = _round_seed()
+
+
+func _round_seed() -> int:
+	if not local_rl_training and match_rules.random_maze and match_rules.map_seed > 0:
+		return (int(match_rules.map_seed) + match_round - 2) % 2147483647 + 1
+	return randi()
 
 
 func _reset_match_stats() -> void:
