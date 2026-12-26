@@ -328,9 +328,13 @@ class RLClient:
         self.send(payload)
         return self._seq
 
-    def request_next_round(self, timeout: float = 5.0, *, restart: bool = False) -> dict[str, Any]:
+    def request_next_round(self, timeout: float = 5.0, *, restart: bool = False, seed: int | None = None) -> dict[str, Any]:
         command = "restart_round" if restart else "next_round"
         payload: dict[str, Any] = {"type": command}
+        if seed is not None:
+            if not 0 <= seed <= 2147483647:
+                raise ValueError("seed 必须在 0..2147483647 范围内。")
+            payload["seed"] = int(seed)
         previous_match_id = self.match_id
         if previous_match_id:
             payload["match_id"] = previous_match_id

@@ -54,6 +54,9 @@ class EpisodeMetrics:
         self.initial_stats = {
             item["slot"]: item["values"] for item in state["match"]["statistics"]
         }
+        self.wall_duration_available = all(
+            "wall_blocked_seconds" in self.initial_stats[slot] for slot in slots
+        )
         self.last_hit_id = max((event["id"] for event in state["match"]["combat_events"]), default=0)
         self.seen_enemy: set[int] = set()
         self.drive_history: dict[int, tuple[float, float, float]] = {}
@@ -61,6 +64,14 @@ class EpisodeMetrics:
         self.resolved_threats: dict[tuple[int, int], bool] = {}
         self.exact_hits = bool(state["match"].get("combat_projectile_ids"))
         self._record_visibility(tanks, self.start_tick)
+        self.search_slots = set(slots) - self.seen_enemy
+        self.counts["active_search_samples"] = len(self.search_slots)
+        self.active_discoveries: set[int] = set()
+
+    def record_rewards(self, breakdown: dict[str, float]) -> None:
+        for name, value in breakdown.items():
+            self.counts[f"reward_sum/{name}"] += value
+            self.counts[f"reward_triggers/{name}"] += int(abs(value) > 1e-12)
 
     def record_step(
         self,
@@ -82,6 +93,30 @@ class EpisodeMetrics:
             self.counts["alive_steps"] += 1
             self.counts["fire_commands"] += int(fire)
             self.counts["reverse_steps"] += int(throttle < 0.0)
+            seconds = (tick - previous_tick) / self.hz
+            before = previous_tanks[slot]
+            after = tanks[slot]
+            distance = point_distance(as_point(before["position"]), as_point(after["position"]))
+            moving = distance / seconds >= 5.0
+            angle = float(after["rotation"]) - float(before["rotation"])
+            turning = abs(math.atan2(math.sin(angle), math.cos(angle))) / seconds >= 0.1
+            self.counts["alive_seconds"] += seconds
+            self.counts["stationary_seconds"] += seconds * int(not moving)
+            self.counts["moving_turning_seconds"] += seconds * int(moving and turning)
+            if self.wall_duration_available:
+                self.counts["wall_duration_sample_seconds"] += seconds
+            if slot in self.search_slots and slot not in self.active_discoveries and distance > 0.25:
+                old_position = as_point(before["position"])
+                position = as_point(after["position"])
+                if any(
+                    tanks[enemy]["alive"]
+                    and line_of_sight(position, as_point(tanks[enemy]["position"]), self.walls)
+                    and not line_of_sight(old_position, as_point(tanks[enemy]["position"]), self.walls)
+                    for enemy in self.hostile_slots
+                ):
+                    self.active_discoveries.add(slot)
+                    self.counts["active_enemy_discoveries"] += 1
+                    self.counts["active_discovery_seconds"] += (tick - self.start_tick) / self.hz
             if throttle:
                 self._record_drive(slot, throttle, previous_tick / self.hz, tick / self.hz)
 
@@ -111,14 +146,18 @@ class EpisodeMetrics:
 
     def finish(self, state: dict[str, Any], terminated: bool) -> dict[str, float]:
         match = state["match"]
-        if self.ai_match and terminated:
+        if self.ai_match:
             self.counts["ai_rounds"] = 1
-            self.counts["ai_wins"] = int(match["living_alliances"] == [self.alliance])
+            self.counts["ai_wins"] = int(terminated and match["living_alliances"] == [self.alliance])
+            self.counts["ai_timeouts"] = int(not terminated)
 
         stats = {item["slot"]: item["values"] for item in match["statistics"]}
         for slot in self.slots:
-            for key in ("shots_fired", "wall_contacts"):
+            for key in ("shots_fired", "wall_contacts", "wall_blocked_distance", "wall_blocked_seconds"):
                 self.counts[key] += max(0, stats[slot].get(key, 0) - self.initial_stats[slot].get(key, 0))
+
+        if self.wall_duration_available:
+            self.counts["wall_duration_episodes"] = 1
 
         shots = self.counts["shots_fired"]
         if terminated:
@@ -217,6 +256,7 @@ def summarize_metrics(episodes: Iterable[dict[str, float]]) -> dict[str, float]:
     result = {
         "episodes": count,
         "ai_rounds": totals["ai_rounds"],
+        "ai_timeouts": totals["ai_timeouts"],
         "shots_fired": totals["shots_fired"],
         "enemy_damage_per_episode": totals["enemy_damage"] / count,
         "enemy_kills_per_episode": totals["enemy_kills"] / count,
@@ -225,15 +265,28 @@ def summarize_metrics(episodes: Iterable[dict[str, float]]) -> dict[str, float]:
         "invalid_fire_per_episode": totals["invalid_fire"] / count,
         "blocked_fire_per_episode": totals["blocked_fire"] / count,
         "rapid_reversals_per_episode": totals["rapid_reversals"] / count,
+        "stationary_seconds_per_episode": totals["stationary_seconds"] / count,
+        "active_search_samples": totals["active_search_samples"],
+        "active_enemy_discoveries": totals["active_enemy_discoveries"],
     }
     for name, numerator, denominator, scale in (
         ("win_rate_vs_ai", "ai_wins", "ai_rounds", 1),
         ("hit_rate", "enemy_hits", "shots_fired", 1),
         ("wall_contacts_per_100_steps", "wall_contacts", "wall_sample_steps", 100),
+        ("wall_blocked_seconds_per_episode", "wall_blocked_seconds", "wall_duration_episodes", 1),
+        ("wall_blocked_time_ratio", "wall_blocked_seconds", "wall_duration_sample_seconds", 1),
+        ("wall_blocked_distance_per_episode", "wall_blocked_distance", "wall_duration_episodes", 1),
         ("first_enemy_seen_seconds", "enemy_discovery_seconds", "enemy_discoveries", 1),
         ("bullet_evasion_rate", "dodges", "evasion_samples", 1),
         ("reverse_action_ratio", "reverse_steps", "alive_steps", 1),
+        ("stationary_time_ratio", "stationary_seconds", "alive_seconds", 1),
+        ("moving_turning_time_ratio", "moving_turning_seconds", "alive_seconds", 1),
+        ("active_discovery_rate", "active_enemy_discoveries", "active_search_samples", 1),
+        ("active_enemy_seen_seconds", "active_discovery_seconds", "active_enemy_discoveries", 1),
     ):
         if totals[denominator]:
             result[name] = totals[numerator] * scale / totals[denominator]
+    for key, value in totals.items():
+        if key.startswith(("reward_sum/", "reward_triggers/")):
+            result[key] = value / count
     return result

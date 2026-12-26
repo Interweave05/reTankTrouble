@@ -17,11 +17,13 @@ from .geometry import (
     projectile_path_prediction,
     wall_distance,
 )
+from .navigation import NavigationDistance
 
 
 SEARCH_CELL_SIZE = 32.0
 SEARCH_ENGAGEMENT_DISTANCE = 180.0
-SEARCH_STALL_DISTANCE = 12.0
+SEARCH_STALL_DISTANCE = 24.0
+SEARCH_STALL_WINDOW = 2.0
 SEARCH_STALL_GRACE = 0.75
 SEARCH_DANGER_THRESHOLD = 0.25
 
@@ -42,8 +44,8 @@ class RewardConfig:
     enemy_visibility: float = 0.12
     search_exploration: float = 0.025
     search_stall: float = -0.06
+    stall_combat_scale: float = 0.25
     navigation_grid_size: int = 48
-    navigation_clearance: float = 15.0
 
     # 躲避弹丸：对当前威胁施加轻惩罚，对主动降低威胁和成功脱离近失弹给予奖励。
     bullet_avoidance: float = 0.90
@@ -68,6 +70,10 @@ class RewardConfig:
     time: float = -0.0002
 
     def __post_init__(self) -> None:
+        if not isinstance(self.navigation_grid_size, int) or not 8 <= self.navigation_grid_size <= 128:
+            raise ValueError("navigation_grid_size 必须为 8..128 的整数。")
+        if not math.isfinite(self.stall_combat_scale) or not 0 < self.stall_combat_scale <= 1:
+            raise ValueError("stall_combat_scale 必须在 (0, 1] 范围内。")
         if self.wall_bounce > 0.0:
             raise ValueError("wall_bounce 不能为正数，否则会鼓励无效的墙面反弹。")
         if not (
@@ -93,14 +99,10 @@ class RewardCalculator:
 
     def __init__(self, config: RewardConfig | None = None) -> None:
         self.config = config or RewardConfig()
-        self._navigation_key: tuple[Any, ...] | None = None
-        self._navigation_blocked: list[list[bool]] = []
-        self._navigation_origin = (0.0, 0.0)
-        self._navigation_cell = (1.0, 1.0)
-        self._navigation_size = (1, 1)
+        self._navigation = NavigationDistance(self.config.navigation_grid_size)
         self._seen_enemies: set[tuple[Any, ...]] = set()
         self._visited_search_cells: dict[int, set[tuple[int, int]]] = {}
-        self._search_motion: dict[int, tuple[Point, float]] = {}
+        self._search_motion: dict[int, deque[tuple[float, Point]]] = {}
         self._rewarded_evasions: set[tuple[int, int]] = set()
         self._drive_history: dict[int, tuple[int, float, float]] = {}
 
@@ -176,8 +178,9 @@ class RewardCalculator:
             wall_avoidance = self._wall_avoidance_reward(
                 previous, current, previous_self, current_self, previous_position, current_position, slot,
             )
-        current_threats = self._threats_at(current, current_position, slot)
-        previous_position_threats = self._threats_at(current, previous_position, slot)
+        alive = _bool(current_self.get('alive'))
+        current_threats = self._threats_at(current, current_position, slot) if alive else {}
+        previous_position_threats = self._threats_at(current, previous_position, slot) if current_threats else {}
         avoidance = 0.0
         for projectile_id in current_threats.keys() & previous_position_threats.keys():
             if current_threats[projectile_id]['shooter_slot'] == slot:
@@ -192,10 +195,11 @@ class RewardCalculator:
 
         exploration = 0.0
         search_stall = 0.0
-        if can_search:
+        if same_round and _bool(current_self.get('alive')):
             exploration, search_stall = self._search_activity_reward(
                 slot, previous, current, previous_position, current_position,
-                searching=searching and max_danger < SEARCH_DANGER_THRESHOLD,
+                searching=can_search and searching and max_danger < SEARCH_DANGER_THRESHOLD,
+                productive=damage['enemy'] > 0 or avoidance >= 0.02,
                 clear_move=blocked_distance == 0.0,
             )
         else:
@@ -248,12 +252,12 @@ class RewardCalculator:
             'bullet_evaded': evasion,
             'fire': shots * self.config.fire,
             'blocked_fire': blocked_shots * self.config.blocked_fire,
-            'wall_bounce': bounces * self.config.wall_bounce,
+            'wall_bounce': bounces * self.config.wall_bounce if _bool(previous_self.get('alive')) else 0.0,
             'movement': moved * self.config.movement,
             'rapid_reversal': reversal,
             'wall_contact': wall_contact,
             'wall_avoidance': wall_avoidance,
-            'time': self.config.time,
+            'time': self.config.time if _bool(previous_self.get('alive')) else 0.0,
         }
         if terminated:
             outcome = _round_outcome(slot, current_tanks, _match(current))
@@ -270,9 +274,8 @@ class RewardCalculator:
     ) -> tuple[float, float, bool]:
         approach = 0.0
         visibility = 0.0
-        previous_enemy, _ = self._nearest_enemy_path(previous, slot)
         current_enemy, current_distance = self._nearest_enemy_path(current, slot)
-        if previous_enemy >= 0 and previous_enemy == current_enemy and math.isfinite(current_distance):
+        if current_enemy >= 0 and math.isfinite(current_distance):
             stationary_distance = self._path_distance_to_enemy(current, _tank_position(previous_self), current_enemy)
             if math.isfinite(stationary_distance):
                 normalized = (stationary_distance - current_distance) / max(1.0, _map_diagonal(current))
@@ -291,7 +294,13 @@ class RewardCalculator:
                 visibility = self.config.enemy_visibility
             self._seen_enemies.update((*round_key, enemy) for enemy in newly_seen)
         if current_enemy < 0:
-            return approach, visibility, False
+            tanks = _tanks(current)
+            alliance = int(tanks[slot].get('alliance', -1))
+            searching = any(
+                _bool(tank.get('active')) and _bool(tank.get('alive'))
+                and int(tank.get('alliance', -1)) != alliance for tank in tanks
+            )
+            return approach, visibility, searching
         tanks = _tanks(current)
         position = _tank_position(tanks[slot])
         searching = all(
@@ -310,31 +319,44 @@ class RewardCalculator:
         *,
         searching: bool,
         clear_move: bool,
+        productive: bool,
     ) -> tuple[float, float]:
         visited = self._visited_search_cells.setdefault(slot, set())
         visited.add(_search_cell(previous_position))
         cell = _search_cell(position)
         first_visit = cell not in visited
         visited.add(cell)
-        if not searching:
-            self._search_motion.pop(slot, None)
-            return 0.0, 0.0
 
         exploration = 0.0
-        if first_visit and clear_move and point_distance(previous_position, position) > 0.25:
+        if searching and first_visit and clear_move and point_distance(previous_position, position) > 0.25:
             exploration = self.config.search_exploration
 
-        anchor, elapsed = self._search_motion.get(slot, (previous_position, 0.0))
-        if point_distance(anchor, position) >= SEARCH_STALL_DISTANCE:
-            self._search_motion[slot] = (position, 0.0)
-            return exploration, 0.0
-
         hz = max(1.0, _number(current.get('physics_hz'), 60.0))
-        ticks = max(0.0, _number(current.get('physics_tick')) - _number(previous.get('physics_tick')))
-        next_elapsed = elapsed + ticks / hz
-        self._search_motion[slot] = (anchor, next_elapsed)
-        stalled_seconds = max(0.0, next_elapsed - SEARCH_STALL_GRACE) - max(0.0, elapsed - SEARCH_STALL_GRACE)
-        return exploration, stalled_seconds * self.config.search_stall
+        started = _number(previous.get('physics_tick')) / hz
+        ended = _number(current.get('physics_tick')) / hz
+        if ended <= started:
+            return exploration, 0.0
+        history = self._search_motion.setdefault(slot, deque([(started, previous_position)]))
+        history.append((ended, position))
+        window_start = ended - SEARCH_STALL_WINDOW
+        while len(history) > 2 and history[1][0] <= window_start:
+            history.popleft()
+
+        # 保留窗口边界前后的样本并插值，往返移动不会重置历史或宽限时间。
+        anchor_time, anchor = history[0]
+        if window_start > anchor_time:
+            next_time, next_position = history[1]
+            ratio = (window_start - anchor_time) / (next_time - anchor_time)
+            anchor = (
+                anchor[0] + ratio * (next_position[0] - anchor[0]),
+                anchor[1] + ratio * (next_position[1] - anchor[1]),
+            )
+        stalled_seconds = min(ended - started, max(0.0, ended - anchor_time - SEARCH_STALL_GRACE))
+        if point_distance(anchor, position) >= SEARCH_STALL_DISTANCE:
+            stalled_seconds = 0.0
+        scale = 1.0 if searching else self.config.stall_combat_scale
+        stall = 0.0 if productive else stalled_seconds * self.config.search_stall * scale
+        return exploration, stall
 
     def _wall_avoidance_reward(
         self,
@@ -436,8 +458,7 @@ class RewardCalculator:
         path_distance, enemy_index = self._grid_path_distance(state, start, goals)
         if math.isfinite(path_distance) and 0 <= enemy_index < len(enemies):
             return int(enemies[enemy_index][0]), path_distance
-        nearest = min(enemies, key=lambda item: point_distance(start, _tank_position(item[1])))
-        return int(nearest[0]), point_distance(start, _tank_position(nearest[1]))
+        return -1, math.inf
 
     def _path_distance_to_enemy(
         self,
@@ -453,9 +474,7 @@ class RewardCalculator:
             return math.inf
         goal = _tank_position(enemy)
         path_distance, _ = self._grid_path_distance(state, start, [goal])
-        if math.isfinite(path_distance):
-            return path_distance
-        return point_distance(start, goal)
+        return path_distance
 
     def _grid_path_distance(
         self,
@@ -463,103 +482,12 @@ class RewardCalculator:
         start: tuple[float, float],
         goals: list[tuple[float, float]],
     ) -> tuple[float, int]:
-        world = _dict(state.get('world'))
-        self._ensure_navigation_grid(world)
-        if not self._navigation_blocked:
+        self._navigation.prepare(_dict(state.get('world')))
+        distances = [self._navigation.distance(start, goal) for goal in goals]
+        if not distances:
             return math.inf, -1
-        width, height = self._navigation_size
-        start_cell = self._nearest_free_cell(self._cell_of(start))
-        goal_cells = [self._nearest_free_cell(self._cell_of(goal)) for goal in goals]
-        goal_cells = [cell for cell in goal_cells if cell is not None]
-        if start_cell is None or not goal_cells:
-            return math.inf, -1
-        distances = [[-1 for _ in range(width)] for _ in range(height)]
-        owners = [[-1 for _ in range(width)] for _ in range(height)]
-        queue: deque[tuple[int, int, int]] = deque()
-        for goal_index, (gx, gy) in enumerate(goal_cells):
-            if distances[gy][gx] < 0:
-                distances[gy][gx] = 0
-                owners[gy][gx] = goal_index
-                queue.append((gx, gy, goal_index))
-        directions = (
-            (-1, -1), (0, -1), (1, -1),
-            (-1, 0),           (1, 0),
-            (-1, 1),  (0, 1),  (1, 1),
-        )
-        while queue:
-            gx, gy, goal_index = queue.popleft()
-            if (gx, gy) == start_cell:
-                cell_x, cell_y = self._navigation_cell
-                return float(distances[gy][gx]) * min(cell_x, cell_y), owners[gy][gx]
-            distance = distances[gy][gx] + 1
-            for dx, dy in directions:
-                nx, ny = gx + dx, gy + dy
-                if nx < 0 or ny < 0 or nx >= width or ny >= height:
-                    continue
-                if self._navigation_blocked[ny][nx] or distances[ny][nx] >= 0:
-                    continue
-                if dx != 0 and dy != 0:
-                    if self._navigation_blocked[gy][nx] or self._navigation_blocked[ny][gx]:
-                        continue
-                distances[ny][nx] = distance
-                owners[ny][nx] = goal_index
-                queue.append((nx, ny, goal_index))
-        return math.inf, -1
-
-    def _ensure_navigation_grid(self, world: dict[str, Any]) -> None:
-        walls = as_walls(world.get('walls'))
-        key = (
-            as_point(world.get('origin')),
-            _number(world.get('width'), 1.0),
-            _number(world.get('height'), 1.0),
-            self.config.navigation_grid_size,
-            self.config.navigation_clearance,
-            walls,
-        )
-        if key == self._navigation_key:
-            return
-        grid_size = max(8, int(self.config.navigation_grid_size))
-        width = max(1.0, _number(world.get('width'), 1.0))
-        height = max(1.0, _number(world.get('height'), 1.0))
-        origin = as_point(world.get('origin'))
-        cell_x = width / grid_size
-        cell_y = height / grid_size
-        blocked = [[False for _ in range(grid_size)] for _ in range(grid_size)]
-        radius = max(0, int(math.ceil(self.config.navigation_clearance / max(cell_x, cell_y))))
-        for x1, y1, x2, y2 in walls:
-            length = math.hypot(x2 - x1, y2 - y1)
-            sample_count = max(2, int(math.ceil(length / max(1.0, min(cell_x, cell_y) * 0.35))))
-            for step in range(sample_count + 1):
-                t = step / sample_count
-                gx = int(math.floor((x1 + (x2 - x1) * t - origin[0]) / cell_x))
-                gy = int(math.floor((y1 + (y2 - y1) * t - origin[1]) / cell_y))
-                for yy in range(max(0, gy - radius), min(grid_size, gy + radius + 1)):
-                    for xx in range(max(0, gx - radius), min(grid_size, gx + radius + 1)):
-                        blocked[yy][xx] = True
-        self._navigation_key = key
-        self._navigation_blocked = blocked
-        self._navigation_origin = origin
-        self._navigation_cell = (cell_x, cell_y)
-        self._navigation_size = (grid_size, grid_size)
-
-    def _cell_of(self, point: tuple[float, float]) -> tuple[int, int]:
-        width, height = self._navigation_size
-        cell_x, cell_y = self._navigation_cell
-        gx = int(math.floor((point[0] - self._navigation_origin[0]) / max(1e-6, cell_x)))
-        gy = int(math.floor((point[1] - self._navigation_origin[1]) / max(1e-6, cell_y)))
-        return max(0, min(width - 1, gx)), max(0, min(height - 1, gy))
-
-    def _nearest_free_cell(self, cell: tuple[int, int]) -> tuple[int, int] | None:
-        width, height = self._navigation_size
-        gx, gy = cell
-        if not self._navigation_blocked[gy][gx]:
-            return cell
-        for radius in range(1, 5):
-            for yy in range(max(0, gy - radius), min(height, gy + radius + 1)):
-                for xx in range(max(0, gx - radius), min(width, gx + radius + 1)):
-                    if not self._navigation_blocked[yy][xx]:
-                        return xx, yy
-        return None
+        index = min(range(len(distances)), key=distances.__getitem__)
+        return distances[index], index
 
     def _threats_at(
         self,

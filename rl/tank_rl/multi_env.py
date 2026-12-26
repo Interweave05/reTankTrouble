@@ -47,7 +47,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "enemy_approach_clip": 0.08,
         "enemy_visibility": 0.12,
         "navigation_grid_size": 48,
-        "navigation_clearance": 15.0,
         "bullet_avoidance": 0.90,
         "bullet_danger": -0.06,
         "bullet_evaded": 0.35,
@@ -145,9 +144,14 @@ class TankRLMultiEnv(gym.Env):
         previous = self._reference_state()
         previous_match_id = previous.get("match_id")
         if previous:
-            self._advance_round(restart=previous.get("phase") != "round_finished")
+            self._advance_round(restart=previous.get("phase") != "round_finished", seed=seed)
         self._discover_and_claim(previous_match_id)
         state = self._wait_running()
+        if seed is not None and not previous:
+            match_id = state.get("match_id")
+            self._advance_round(restart=True, seed=seed)
+            self._discover_and_claim(match_id)
+            state = self._wait_running()
         self._episode_steps = 0
         self._episode_return = 0.0
         self.reward_calculator.reset_episode()
@@ -197,6 +201,11 @@ class TankRLMultiEnv(gym.Env):
         self._episode_return += reward
         truncated = not terminated and self._episode_steps >= int(self.config["max_episode_steps"])
         self._episode_metrics.record_step(previous, current, actions)
+        for name in {key for breakdown in breakdown_by_slot.values() for key in breakdown}:
+            component = self._aggregate_reward({
+                slot: breakdown.get(name, 0.0) for slot, breakdown in breakdown_by_slot.items()
+            })
+            self._episode_metrics.record_rewards({name: component})
         observation = self._build_observation()
         self._last_info = self._build_info(
             current,
@@ -276,12 +285,6 @@ class TankRLMultiEnv(gym.Env):
             timeout=max(0.1, deadline - time.monotonic()),
         )
         client.claim(slot, timeout=max(0.1, deadline - time.monotonic()), fixed_step=True)
-        target_rounds = int(self.config.get("target_rounds", 0) or 0)
-        if target_rounds > 0:
-            client.set_training_target(
-                target_rounds,
-                timeout=max(0.1, deadline - time.monotonic()),
-            )
 
     def _wait_running(self) -> dict[str, Any]:
         deadline = time.monotonic() + float(self.config["connect_timeout"])
@@ -293,19 +296,26 @@ class TankRLMultiEnv(gym.Env):
             assert client is not None
             state = client.wait_observation(timeout=remaining, match_id=client.match_id)
             if state.get("phase") == "running":
+                # 固定步模式只推送一次首帧，先消费首帧再等待设置确认。
+                target_rounds = int(self.config.get("target_rounds", 0) or 0)
+                if target_rounds > 0:
+                    client.set_training_target(
+                        target_rounds, timeout=max(0.1, deadline - time.monotonic())
+                    )
+                    state.setdefault("match", {})["target_rounds"] = target_rounds
                 self._states = {slot: _state_for_slot(state, slot) for slot in self._agent_slots}
                 return state
             if state.get("phase") == "round_finished":
                 self._advance_round()
                 self._discover_and_claim(state.get("match_id"))
 
-    def _advance_round(self, *, restart: bool = False) -> None:
+    def _advance_round(self, *, restart: bool = False, seed: int | None = None) -> None:
         client = self._client
         if client is None:
             return
         try:
             client.request_next_round(
-                timeout=float(self.config.get("step_timeout", 8.0)), restart=restart
+                timeout=float(self.config.get("step_timeout", 8.0)), restart=restart, seed=seed
             )
         except (ConnectionError, TimeoutError):
             # 确认包可能随场景切换丢失，重新连接时仍须等到新 match_id。

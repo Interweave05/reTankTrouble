@@ -48,7 +48,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "enemy_approach_clip": 0.08,
         "enemy_visibility": 0.12,
         "navigation_grid_size": 48,
-        "navigation_clearance": 15.0,
         "bullet_avoidance": 0.90,
         "bullet_danger": -0.06,
         "bullet_evaded": 0.35,
@@ -120,9 +119,13 @@ class TankRLEnv(gym.Env):
         self._ensure_game()
         previous_match_id = self._state.get("match_id") if self._state else None
         if self._state is not None:
-            self._advance_round(restart=self._state.get("phase") != "round_finished")
+            self._advance_round(restart=self._state.get("phase") != "round_finished", seed=seed)
         self._ensure_claimed(previous_match_id)
         state = self._wait_running()
+        if seed is not None and previous_match_id is None:
+            self._advance_round(restart=True, seed=seed)
+            self._ensure_claimed(state.get("match_id"))
+            state = self._wait_running()
         self._state = state
         self._episode_steps = 0
         self._episode_return = 0.0
@@ -227,9 +230,6 @@ class TankRLEnv(gym.Env):
             frame_hz=float(self.config.get("frame_hz", 0.0)),
         )
         self._client.claim(self.slot, timeout=timeout, fixed_step=True)
-        target_rounds = int(self.config.get("target_rounds", 0) or 0)
-        if target_rounds > 0:
-            self._client.set_training_target(target_rounds)
 
     def _wait_running(self) -> dict[str, Any]:
         self._ensure_client()
@@ -243,18 +243,25 @@ class TankRLEnv(gym.Env):
             message = self._client.wait_observation(timeout=remaining, match_id=self._client.match_id)
             phase = str(message.get("phase", ""))
             if phase == "running":
+                # 固定步模式只推送一次首帧，先消费首帧再等待设置确认。
+                target_rounds = int(self.config.get("target_rounds", 0) or 0)
+                if target_rounds > 0:
+                    self._client.set_training_target(
+                        target_rounds, timeout=max(0.1, deadline - time.monotonic())
+                    )
+                    message.setdefault("match", {})["target_rounds"] = target_rounds
                 return message
             if phase == "round_finished":
                 self._advance_round()
                 self._ensure_claimed(message.get("match_id"))
 
-    def _advance_round(self, *, restart: bool = False) -> None:
+    def _advance_round(self, *, restart: bool = False, seed: int | None = None) -> None:
         if self._client is None:
             return
         try:
             if self._client.slot_claimed:
                 self._client.request_next_round(
-                    timeout=float(self.config.get("step_timeout", 8.0)), restart=restart
+                    timeout=float(self.config.get("step_timeout", 8.0)), restart=restart, seed=seed
                 )
         except (ConnectionError, TimeoutError):
             pass

@@ -79,9 +79,10 @@ class ObservationBuilder:
         self_position = _vector(self_tank.get("position"))
         self_rotation = _number(self_tank.get("rotation"))
         self_alliance = int(self_tank.get("alliance", -1))
+        origin = _vector(world.get("origin"))
         self_values = [
-            _clip(self_position[0] / width),
-            _clip(self_position[1] / height),
+            _clip((self_position[0] - origin[0]) / width),
+            _clip((self_position[1] - origin[1]) / height),
             math.sin(self_rotation),
             math.cos(self_rotation),
             _clip(_number(_vector(self_tank.get("velocity"))[0]) / max_speed),
@@ -263,6 +264,11 @@ class ObservationBuilder:
             for t in np.linspace(0.0, 1.0, sample_count):
                 gx = int(math.floor((x1 + (x2 - x1) * float(t) - origin[0]) / cell_w))
                 gy = int(math.floor((y1 + (y2 - y1) * float(t) - origin[1]) / cell_h))
+                # 右、下外墙中心线恰好落在最后一个栅格的外沿。
+                if gx == grid_size:
+                    gx -= 1
+                if gy == grid_size:
+                    gy -= 1
                 x0, x1i = max(0, gx - radius), min(grid_size, gx + radius + 1)
                 y0, y1i = max(0, gy - radius), min(grid_size, gy + radius + 1)
                 if x0 < x1i and y0 < y1i:
