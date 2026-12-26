@@ -14,7 +14,6 @@ var _reply := "reTankTrouble/lan/2!".to_ascii_buffer()
 var _socket := PacketPeerUDP.new()
 var _advertising := false
 var _next_query := 0
-var _joined_multicast_interfaces: Array[String] = []
 var _last_seen: Dictionary[String, int] = {}
 
 
@@ -22,55 +21,66 @@ func _ready() -> void:
 	set_process(false)
 
 
-func advertise_room() -> Error:
-	return _listen(DISCOVERY_PORT, true)
+static func interfaces() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if OS.has_feature("web"):
+		return result
+	for device in IP.get_local_interfaces():
+		var id := str(device.get("name", ""))
+		if id.is_empty():
+			continue
+		for raw_address in device.get("addresses", []):
+			var ip := str(raw_address)
+			if not ip.is_valid_ip_address() or ip.contains(":") or ip == "0.0.0.0":
+				continue
+			# Windows 断开的适配器仍可能列出尚未生效的链路本地地址。
+			if ip.begins_with("127.") or ip.begins_with("169.254."):
+				continue
+			result.append({"id": id, "label": str(device.get("friendly", id)), "ip": ip})
+			break
+	return result
 
 
-func search_rooms() -> Error:
-	return _listen(0, false)
+func advertise_room(interface_id := "") -> Error:
+	return _listen(DISCOVERY_PORT, true, interface_id)
+
+
+func search_rooms(interface_id := "") -> Error:
+	return _listen(0, false, interface_id)
 
 
 func stop() -> void:
 	set_process(false)
-	if _socket.is_bound():
-		for interface_name in _joined_multicast_interfaces:
-			_socket.leave_multicast_group(MULTICAST_ADDRESS, interface_name)
-	_joined_multicast_interfaces.clear()
+	# 关闭套接字会释放全部组播成员关系，即使网卡已被拔出。
 	_socket.close()
 	_advertising = false
 	_last_seen.clear()
 
 
-func _listen(port: int, advertising: bool) -> Error:
+func _listen(port: int, advertising: bool, interface_id: String) -> Error:
 	stop()
-	var error := _socket.bind(port, "0.0.0.0")
+	var devices := interfaces()
+	var bind_ip := "0.0.0.0"
+	for device in devices:
+		if device.id == interface_id:
+			devices = [device]
+			if not advertising:
+				bind_ip = device.ip
+			break
+	# 主机须监听通配地址才能接收发往广播和组播地址的查询。
+	var error := _socket.bind(port, bind_ip)
+	if error != OK and bind_ip != "0.0.0.0":
+		error = _socket.bind(port, "0.0.0.0")
 	if error != OK:
 		return error
 	_advertising = advertising
 	_next_query = 0
 	_socket.set_broadcast_enabled(true)
 	if advertising:
-		_join_multicast_interfaces()
+		for device in devices:
+			_socket.join_multicast_group(MULTICAST_ADDRESS, device.id)
 	set_process(true)
 	return OK
-
-
-func _join_multicast_interfaces() -> void:
-	for interface_data in IP.get_local_interfaces():
-		var interface_name := str(interface_data.get("name", ""))
-		if interface_name.is_empty():
-			continue
-		var addresses = interface_data.get("addresses", [])
-		var has_ipv4 := false
-		for raw_address in addresses:
-			var address := str(raw_address)
-			if address.is_valid_ip_address() and not address.contains(":"):
-				has_ipv4 = true
-				break
-		if not has_ipv4:
-			continue
-		if _socket.join_multicast_group(MULTICAST_ADDRESS, interface_name) == OK:
-			_joined_multicast_interfaces.append(interface_name)
 
 
 func _process(_delta: float) -> void:

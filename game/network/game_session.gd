@@ -69,6 +69,7 @@ var peer_ready: Dictionary[int, bool] = {}
 
 var _peer: ENetMultiplayerPeer
 var _connect_timer: Timer
+var discovery_interface := ""
 var _room_advertiser := LanDiscovery.new()
 var external_agent_server: Node
 var rl_training_server: Node
@@ -463,7 +464,7 @@ func _find_open_player_slot() -> int:
 func _publish_lobby() -> void:
 	var can_join := _find_open_player_slot() >= 0
 	if can_join and not room_discoverable:
-		room_discoverable = _room_advertiser.advertise_room() == OK
+		room_discoverable = _room_advertiser.advertise_room(discovery_interface) == OK
 	elif not can_join and room_discoverable:
 		_room_advertiser.stop()
 		room_discoverable = false

@@ -43,6 +43,7 @@ const WALLS := [
 @onready var resolution: OptionButton = %Resolution
 @onready var resolution_dialog: ColorRect = %ResolutionConfirm
 @onready var vsync: CheckButton = %Vsync
+@onready var lan_interface: OptionButton = %LanInterface
 @onready var settings_status: Label = %SettingsStatus
 @onready var nickname: LineEdit = %Nickname
 @onready var exit_confirm: ConfirmationDialog = %ExitConfirm
@@ -120,6 +121,7 @@ func _ready() -> void:
 	%KeepResolution.pressed.connect(_confirm_resolution)
 	%RestoreResolution.pressed.connect(_revert_resolution)
 	vsync.toggled.connect(_save_settings.unbind(1))
+	lan_interface.item_selected.connect(_save_settings.unbind(1))
 	nickname.text_submitted.connect(func(_text: String): _save_settings())
 	%SaveNickname.pressed.connect(_save_settings)
 	set_process(false)
@@ -202,6 +204,7 @@ func _return_home() -> void:
 
 func _show_settings(from_online: bool) -> void:
 	_settings_from_online = from_online
+	_refresh_interfaces()
 	_show_panel(settings, nickname)
 
 
@@ -685,7 +688,7 @@ func _show_join_setup() -> void:
 	GameSession.close_room()
 	_show_rooms([])
 	_show_panel(join_setup, room_list)
-	if _room_search.search_rooms() != OK:
+	if _room_search.search_rooms(GameSession.discovery_interface) != OK:
 		%DiscoveryStatus.text = "无法启动局域网搜索。请确认 UDP 27043 未被占用，也可以手动输入地址。"
 
 
@@ -729,6 +732,8 @@ func _update_status(message: String) -> void:
 func _load_settings() -> void:
 	var config := ConfigFile.new()
 	config.load(SETTINGS_PATH)
+	GameSession.discovery_interface = str(config.get_value("network", "interface", ""))
+	_refresh_interfaces()
 	var saved_nickname := str(config.get_value("profile", "nickname", "玩家")).strip_edges().substr(0, 12)
 	GameSession.local_nickname = saved_nickname if not saved_nickname.is_empty() else "玩家"
 	nickname.text = GameSession.local_nickname
@@ -738,6 +743,20 @@ func _load_settings() -> void:
 	_load_resolution_options(saved_size if saved_size is Vector2i else DEFAULT_RESOLUTION)
 	_confirmed_resolution_index = resolution.selected
 	_apply_settings()
+
+
+func _refresh_interfaces() -> void:
+	lan_interface.clear()
+	lan_interface.add_item("自动选择")
+	lan_interface.set_item_metadata(0, "")
+	lan_interface.select(0)
+	for device in LanDiscovery.interfaces():
+		lan_interface.add_item("%s · %s" % [device.label, device.ip])
+		var index := lan_interface.item_count - 1
+		lan_interface.set_item_metadata(index, device.id)
+		if device.id == GameSession.discovery_interface:
+			lan_interface.select(index)
+	lan_interface.disabled = OS.has_feature("web")
 
 
 func _load_resolution_options(preferred: Vector2i) -> void:
@@ -773,6 +792,8 @@ func _save_settings() -> void:
 	_apply_settings()
 	var config := ConfigFile.new()
 	config.load(SETTINGS_PATH)
+	GameSession.discovery_interface = lan_interface.get_selected_metadata()
+	config.set_value("network", "interface", GameSession.discovery_interface)
 	config.set_value("profile", "nickname", GameSession.local_nickname)
 	config.set_value("display", "fullscreen", fullscreen.button_pressed)
 	config.set_value("display", "resolution", resolution.get_item_metadata(_confirmed_resolution_index))

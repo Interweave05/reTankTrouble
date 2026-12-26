@@ -667,10 +667,10 @@ text = "返回"
 [node name="Settings" type="VBoxContainer" parent="."]
 unique_name_in_owner = true
 visible = false
-offset_left = 300.0
-offset_top = 221.0
-offset_right = 660.0
-offset_bottom = 630.0
+offset_left = 215.0
+offset_top = 190.0
+offset_right = 745.0
+offset_bottom = 690.0
 theme_override_constants/separation = 12
 
 [node name="SettingsTitle" type="Label" parent="Settings"]
@@ -723,6 +723,23 @@ custom_minimum_size = Vector2(0, 46)
 layout_mode = 2
 size_flags_horizontal = 3
 tooltip_text = "全屏时使用当前显示器的分辨率。"
+
+[node name="InterfaceRow" type="HBoxContainer" parent="Settings"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="Label" type="Label" parent="Settings/InterfaceRow"]
+layout_mode = 2
+text = "局域网网卡"
+
+[node name="LanInterface" type="OptionButton" parent="Settings/InterfaceRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+size_flags_horizontal = 3
+fit_to_longest_item = false
+text_overrun_behavior = 3
+tooltip_text = "选择搜房使用的 IPv4 网卡和房主加入组播的接口。房主仍可接收广播查询。"
 
 [node name="Vsync" type="CheckButton" parent="Settings"]
 unique_name_in_owner = true
