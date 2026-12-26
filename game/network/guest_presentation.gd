@@ -11,6 +11,12 @@ var _round_finished := false
 var _input_sequence := 0
 var _unconfirmed: Array[Vector2] = []
 var _needs_correction := false
+var _buffer_ticks := INTERPOLATION_TICKS
+var _arrival_usec := 0
+var _jitter := 0.0
+var _missing_ticks := 0
+var _flash_until := 0
+var _stats: Label
 var _latest_tick := -1
 var _display_tick := 0.0
 var _remote_shots := PackedVector2Array()
@@ -30,7 +36,7 @@ func has_snapshot() -> bool:
 func _process(delta: float) -> void:
 	if not _round_finished and _latest_tick >= 0:
 		# 按主机物理帧播放，轻微调速吸收网络抖动，缺包时停在最新可信位置。
-		var drift := _latest_tick - _display_tick - INTERPOLATION_TICKS
+		var drift := _latest_tick - _display_tick - _buffer_ticks
 		var speed := clampf(1.0 + drift * 0.08, 0.9, 1.15)
 		_display_tick = minf(_latest_tick, _display_tick + delta * Engine.physics_ticks_per_second * speed)
 		_update_remote_presentation()
@@ -43,7 +49,7 @@ func can_control(slot: int) -> bool:
 	return latest[slot * 4 + 3] > 0
 
 
-func step(delta: float, read_drive: Callable) -> void:
+func step(delta: float, read_drive: Callable, fire: bool, can_flash: bool) -> void:
 	var slot := GameSession.local_slot
 	if not can_control(slot):
 		return
@@ -60,7 +66,13 @@ func step(delta: float, read_drive: Callable) -> void:
 
 	var drive: Vector2 = read_drive.call(slot)
 	_input_sequence += 1
-	GameSession.drive_player.rpc_id(1, GameSession.epoch, slot, _input_sequence, drive)
+	if fire:
+		GameSession.fire_player.rpc_id(1, GameSession.epoch, slot, _input_sequence, drive)
+		if can_flash and Time.get_ticks_msec() >= _flash_until and _below_active_limit(slot):
+			_flash_until = Time.get_ticks_msec() + roundi(tank.fire_interval * 1000.0)
+			show_instant_hit(to_local(tank.get_node("Muzzle").global_position))
+	else:
+		GameSession.drive_player.rpc_id(1, GameSession.epoch, slot, _input_sequence, drive)
 	GameSession.flush_gameplay()
 	if _unconfirmed.size() >= ceili(DRIVE_TIMEOUT * Engine.physics_ticks_per_second):
 		_unconfirmed.pop_front()
@@ -71,11 +83,52 @@ func step(delta: float, read_drive: Callable) -> void:
 	tank.move_drive(delta)
 
 
+func _below_active_limit(slot: int) -> bool:
+	var limit: int = GameSession.match_rules.active_limit
+	if limit == 0:
+		return true
+	var shots: Dictionary = _snapshot_history.back()["shots"]
+	for shot: PackedVector2Array in shots.values():
+		if int(shot[2].x) == slot:
+			limit -= 1
+	return limit > 0
+
+
+func toggle_stats(hud: CanvasLayer) -> void:
+	if _stats == null:
+		_stats = Label.new()
+		_stats.position = Vector2(30, 10)
+		_stats.add_theme_color_override("font_color", Color("#283527"))
+		hud.add_child(_stats)
+	else:
+		_stats.visible = not _stats.visible
+
+
+func _track_arrival(tick: int) -> void:
+	var now := Time.get_ticks_usec()
+	var hz := Engine.physics_ticks_per_second
+	if _latest_tick >= 0:
+		var gap := tick - _latest_tick
+		_missing_ticks += gap - 1
+		var error := absf((now - _arrival_usec) * hz / 1000000.0 - gap)
+		_jitter = lerpf(_jitter, minf(error, 5.0), 0.1)
+		var target := clampf(1.25 + _jitter * 2.0 + gap - 1, 1.25, 5.0)
+		_buffer_ticks = lerpf(_buffer_ticks, target, 0.45 if target > _buffer_ticks else 0.025)
+	_arrival_usec = now
+	if _stats != null and _stats.visible:
+		var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+		if peer != null and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+			var ping := peer.get_peer(1).get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)
+			_stats.text = "RTT %d ms   抖动 %.1f ms   缓冲 %.1f 帧   缺帧 %d   待确认 %d" % [
+				ping, _jitter * 1000.0 / hz, _buffer_ticks, _missing_ticks, _unconfirmed.size()]
+
+
 func apply_snapshot(tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: Dictionary) -> void:
 	if _round_finished or tick <= _latest_tick or tanks.size() != _team_tanks.size() * 4:
 		return
+	_track_arrival(tick)
 	if _latest_tick < 0 or tick - _display_tick > SNAPSHOT_HISTORY_LIMIT:
-		_display_tick = tick - INTERPOLATION_TICKS
+		_display_tick = tick - _buffer_ticks
 	_latest_tick = tick
 	while not _unconfirmed.is_empty() and _input_sequence - _unconfirmed.size() < acknowledged:
 		_unconfirmed.pop_front()
@@ -130,24 +183,32 @@ func _update_remote_presentation() -> void:
 	# 在插值时间到达下一帧时再切换弹丸集合，避免提前出现或消失。
 	var visible_shots := to_shots if blend >= 1.0 else from_shots
 	for shot_id in visible_shots:
-		var start: Vector4 = from_shots.get(shot_id, visible_shots[shot_id])
-		var finish: Vector4 = to_shots.get(shot_id, start)
+		var start: PackedVector2Array = from_shots.get(shot_id, visible_shots[shot_id])
+		var finish: PackedVector2Array = to_shots.get(shot_id, start)
 		_remote_shots.append(_interpolate_shot(start, finish, blend))
 	queue_redraw()
 
 
-func _interpolate_shot(start: Vector4, finish: Vector4, blend: float) -> Vector2:
-	var a := Vector2(start.x, start.y)
-	var b := Vector2(finish.x, finish.y)
-	if start.z == finish.z and start.w == finish.w:
-		return a.lerp(b, blend)
-	# 最近一次反弹点在后续快照里持续携带，即使反弹当帧丢包也能恢复折线。
-	var corner := Vector2(finish.z, finish.w)
-	var incoming := a.distance_to(corner)
-	var distance := (incoming + corner.distance_to(b)) * blend
-	if distance < incoming:
-		return a.move_toward(corner, distance)
-	return corner.move_toward(b, distance - incoming)
+func _interpolate_shot(start: PackedVector2Array, finish: PackedVector2Array, blend: float) -> Vector2:
+	# 前四项为位置、速度、来源和寿命；后续是累计反弹点，只播放区间内新增的折线。
+	if finish.size() <= start.size():
+		return start[0].lerp(finish[0], blend)
+	var path := finish.slice(start.size())
+	path.append(finish[0])
+	var point := start[0]
+	var length := 0.0
+	for corner in path:
+		length += point.distance_to(corner)
+		point = corner
+	var remaining := length * blend
+	point = start[0]
+	for corner in path:
+		var segment := point.distance_to(corner)
+		if remaining <= segment:
+			return point.move_toward(corner, remaining)
+		remaining -= segment
+		point = corner
+	return point
 
 
 func show_instant_hit(point: Vector2) -> void:

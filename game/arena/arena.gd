@@ -34,6 +34,7 @@ var _next_round_votes := PackedInt32Array([0, 0, 0, 0])
 var _guest: GuestPresentation
 var _remote_drives: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 var _remote_drive_timeout := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var _fire_sequences := PackedInt64Array([0, 0, 0, 0])
 var _remote_fire := PackedInt32Array([0, 0, 0, 0])
 var _remote_sequences := PackedInt64Array([0, 0, 0, 0])
 var _controls := PackedInt32Array()
@@ -522,11 +523,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if GameSession.is_online():
 		var slot := GameSession.local_slot
 		if slot >= 0 and _is_fire_event(event, _controls[slot]):
-			if multiplayer.is_server():
-				_pending_fire[slot] = true
-			elif _guest != null and _guest.can_control(slot):
-				GameSession.fire_player.rpc_id(1, GameSession.epoch, slot)
-				GameSession.flush_gameplay()
+			_pending_fire[slot] = true
 		return
 	for team in _active_teams:
 		if _is_fire_event(event, _controls[team]):
@@ -573,7 +570,8 @@ func _step_online(delta: float) -> void:
 			# 子节点的坦克和弹丸完成本帧运动后，再确认本帧输入。
 			_publish_snapshot.call_deferred()
 	elif not _round_finished and _guest != null and _guest.has_snapshot():
-		_guest.step(delta, _read_drive)
+		var slot := GameSession.local_slot
+		_guest.step(delta, _read_drive, _pending_fire.has(slot), _rules.can_fire(slot))
 	_pending_fire.clear()
 
 
@@ -662,8 +660,12 @@ func receive_remote_drive(slot: int, sequence: int, drive: Vector2) -> void:
 	_remote_drive_timeout[slot] = GuestPresentation.DRIVE_TIMEOUT
 
 
-func receive_remote_fire(slot: int) -> void:
-	if not _round_finished and GameSession.all_players_ready() and slot >= 0 and slot < MAX_SLOTS:
+func receive_remote_fire(slot: int, sequence: int) -> void:
+	if _round_finished or not GameSession.all_players_ready() or slot < 0 or slot >= MAX_SLOTS:
+		return
+	# 可靠开火包可能晚于后续移动包抵达，过期输入不能回放。
+	if sequence > _fire_sequences[slot] and _remote_sequences[slot] - sequence <= ceili(GuestPresentation.DRIVE_TIMEOUT * Engine.physics_ticks_per_second):
+		_fire_sequences[slot] = sequence
 		_remote_fire[slot] = 1
 
 
@@ -676,6 +678,8 @@ func record_tank_shot(tank: Node, bullet: Bullet) -> void:
 	GameSession.add_match_stat(team, 1, 1.0)
 	_combat_audio.play_fire(tank.global_position, team)
 	if GameSession.is_online() and multiplayer.is_server():
+		bullet.spawn_tick = _round_tick + 1
+		bullet.shooter_slot = team
 		_publish_fire.call_deferred(team, bullet)
 
 
@@ -755,9 +759,11 @@ func _publish_snapshot() -> void:
 	var shots := {}
 	for projectile: Bullet in get_tree().get_nodes_in_group("projectiles"):
 		if not projectile.is_queued_for_deletion():
-			var point := projectile.position
-			var bounce := projectile.last_bounce_position
-			shots[projectile.get_instance_id()] = Vector4(point.x, point.y, bounce.x, bounce.y)
+			var state := PackedVector2Array([projectile.position, projectile.velocity,
+				Vector2(projectile.shooter_slot, projectile.spawn_tick),
+				Vector2(projectile.get_remaining_life(), projectile.get_bounces_left())])
+			state.append_array(projectile.bounce_points)
+			shots[projectile.get_instance_id()] = state
 	var ammo := _rules.ammo if GameSession.match_rules.ammo > 0 else PackedInt32Array()
 	for peer_id in guests:
 		var slot := GameSession.peer_to_slot[peer_id]
@@ -776,6 +782,9 @@ func apply_snapshot(tick: int, acknowledged: int, tanks: PackedFloat32Array, sho
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or _exit_confirm.visible:
+		return
+	if event.physical_keycode == KEY_F3 and _guest != null:
+		_guest.toggle_stats(hud)
 		return
 	if _round_finished and event.physical_keycode == KEY_R:
 		_request_next_round()

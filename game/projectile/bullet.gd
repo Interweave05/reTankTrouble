@@ -9,7 +9,9 @@ var _remaining_life: float = MatchSettings.DEFAULTS.lifetime
 var _bounces_left: int = MatchSettings.DEFAULTS.bounces
 var _has_bounced := false
 var _shooter: PhysicsBody2D
-var last_bounce_position := Vector2.ZERO
+var bounce_points := PackedVector2Array()
+var spawn_tick := 0
+var shooter_slot := -1
 
 
 func launch(shooter: PhysicsBody2D, muzzle_position: Vector2, direction: Vector2) -> void:
@@ -51,7 +53,8 @@ func _travel(remaining: Vector2) -> void:
 
 		_bounces_left -= 1
 		_has_bounced = true
-		last_bounce_position = position
+		if shooter_slot >= 0:
+			bounce_points.append(position)
 		if is_instance_valid(_shooter):
 			remove_collision_exception_with(_shooter)
 		if is_instance_valid(_shooter) and get_parent().has_method("record_wall_bounce"):

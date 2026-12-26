@@ -773,9 +773,10 @@ func flush_gameplay() -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func fire_player(round_id: int, slot: int) -> void:
-	if _is_authorized_player(round_id, slot):
-		arena.receive_remote_fire(slot)
+func fire_player(round_id: int, slot: int, sequence: int, drive: Vector2) -> void:
+	if _is_authorized_player(round_id, slot) and drive.is_finite():
+		arena.receive_remote_drive(slot, sequence, drive.clamp(-Vector2.ONE, Vector2.ONE))
+		arena.receive_remote_fire(slot, sequence)
 
 
 @rpc("any_peer", "call_remote", "reliable")
