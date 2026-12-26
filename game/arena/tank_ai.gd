@@ -105,7 +105,7 @@ func step(delta: float, opponents: Array) -> void:
 		return
 	_watch_progress(delta)
 	var visible := _has_clear_shot(_target.global_position)
-	if _hard and not visible and _shot_wait <= 0.2 and _try_bank_shot():
+	if _hard and GameSession.match_rules.bounces > 0 and not visible and _shot_wait <= 0.2 and _try_bank_shot():
 		return
 	if _reposition != Vector2.INF and (not visible or _flank_left > 0.0):
 		if visible and _shot_wait == 0.0:
@@ -148,8 +148,7 @@ func _try_direct_shot(offset: Vector2) -> void:
 func _fire() -> void:
 	if _tank.get_parent().request_tank_fire(_tank):
 		_shot_wait = 0.95 if _easy else SHOT_INTERVAL
-		if _crazy:
-			_shot_wait = _tank.get_fire_cooldown()
+		_shot_wait = _tank.get_fire_cooldown() if _crazy else maxf(_shot_wait, _tank.get_fire_cooldown())
 
 
 func _combat_throttle(error: float) -> float:
@@ -187,7 +186,7 @@ func _predict_flight(shot: Bullet, dt: float) -> PackedVector2Array:
 	var pose := shot.global_transform
 	var velocity := shot.velocity
 	var bounces := shot.get_bounces_left()
-	var exempt := shot.get_shooter() == _tank and bounces == Bullet.MAX_BOUNCES
+	var exempt: bool = shot.get_shooter() == _tank and bounces == GameSession.match_rules.bounces
 	var lifetime := shot.get_remaining_life()
 	var hit := KinematicCollision2D.new()
 	for index in range(DODGE_STEPS):
@@ -352,7 +351,7 @@ func _find_bank_point() -> void:
 			if depth <= 0.0:
 				continue
 			travel = target - normal * 2.0 * depth - origin
-		if travel.length() > SHOT_RANGE or travel.normalized().dot(normal) > -0.2:
+		if travel.length() > minf(SHOT_RANGE, Bullet.SPEED * GameSession.match_rules.lifetime) or travel.normalized().dot(normal) > -0.2:
 			continue
 		var impact := origin + travel * ((surface - origin).dot(normal) / travel.dot(normal))
 		var along := (impact - a).dot(tangent)
@@ -594,7 +593,8 @@ func _has_clear_shot(end: Vector2) -> bool:
 func _has_clear_shot_from(origin: Vector2, end: Vector2, candidate: CharacterBody2D = null) -> bool:
 	if candidate == null:
 		candidate = _target
-	if origin.distance_squared_to(end) > SHOT_RANGE * SHOT_RANGE:
+	var reach := minf(SHOT_RANGE, Bullet.SPEED * GameSession.match_rules.lifetime)
+	if origin.distance_squared_to(end) > reach * reach:
 		return false
 	var space := _tank.get_world_2d().direct_space_state
 	var ray := PhysicsRayQueryParameters2D.create(origin, end, 3, [_tank.get_rid()])

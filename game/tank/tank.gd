@@ -5,7 +5,7 @@ signal health_changed(remaining: int)
 signal destroyed
 
 const BULLET_SCENE := preload("res://projectile/bullet.tscn")
-const FIRE_COOLDOWN := 0.35
+const MatchSettings := preload("res://arena/match_settings.gd")
 const HIT_DURATION := 0.18
 const DESTRUCTION_DURATION := 0.4
 const DESTRUCTION_SCALE := 1.18
@@ -23,6 +23,7 @@ const BURST_OFFSETS := [
 @export_range(1, 99) var max_health := 3
 
 var alliance := 0
+var fire_interval: float = MatchSettings.DEFAULTS.cooldown
 var _throttle := 0.0
 var _steering := 0.0
 var _fire_cooldown := 0.0
@@ -116,7 +117,7 @@ func get_agent_motion_profile() -> Dictionary:
 		"collision_size": [collision_size.x, collision_size.y],
 		"max_speed": max_speed,
 		"max_turn_speed": max_turn_speed,
-		"fire_cooldown": FIRE_COOLDOWN,
+		"fire_cooldown": fire_interval,
 		"muzzle_offset": [_muzzle.position.x, _muzzle.position.y],
 	}
 
@@ -125,7 +126,7 @@ func try_fire(simulate_manually := false) -> bool:
 	if health == 0 or _fire_cooldown > 0.0:
 		return false
 
-	_fire_cooldown = FIRE_COOLDOWN
+	_fire_cooldown = fire_interval
 	var bullet := BULLET_SCENE.instantiate()
 	get_parent().add_child(bullet)
 	if simulate_manually:

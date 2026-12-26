@@ -129,18 +129,26 @@ func _set_guide(controls: String, advance: String) -> void:
 	$Guide/Body.text = controls + "\n\n" + advance + "\nEsc    关闭指南或打开退出确认\nF1    打开或关闭操作指南"
 
 
-func set_team_status(team: int, health: int, max_health: int, score: int) -> void:
+func set_team_status(team: int, health: int, max_health: int, score: int, ammo: int) -> void:
 	if not _local_team_labels.has(team):
+		return
+	if GameSession.match_rules.ammo > 0:
+		_local_team_labels[team].text = "%s %d分  血%d/%d  弹%d" % [
+			LocalRoster.ALLIANCE_NAMES[_alliances[team]], score, health, max_health, ammo,
+		]
 		return
 	_local_team_labels[team].text = "%s %d分 · 血量 %d/%d" % [
 		LocalRoster.ALLIANCE_NAMES[_alliances[team]], score, health, max_health,
 	]
 
 
-func set_round(current_round: int, total_rounds: int) -> void:
-	$Scoreboard/Round.text = (
-		"第 %d / %d 局" % [current_round, total_rounds] if total_rounds > 0 else ""
-	)
+func set_round(current_round: int, total_rounds: int, seconds_left: int, protection: int) -> void:
+	var title := "第 %d / %d 局" % [current_round, total_rounds] if total_rounds > 0 else ""
+	if seconds_left >= 0:
+		title += "    %02d:%02d" % [floori(seconds_left / 60.0), seconds_left % 60]
+	if protection > 0:
+		title += "    出生保护 %d 秒" % protection
+	$Scoreboard/Round.text = title
 
 
 func set_status(message: String) -> void:

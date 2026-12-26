@@ -2,17 +2,19 @@ extends CharacterBody2D
 
 const RADIUS := 3.0
 const SPEED := 420.0
-const LIFETIME := 3.0
-const MAX_BOUNCES := 2
+const MatchSettings := preload("res://arena/match_settings.gd")
 const DAMAGE := 1
 
-var _remaining_life := LIFETIME
-var _bounces_left := MAX_BOUNCES
+var _remaining_life: float = MatchSettings.DEFAULTS.lifetime
+var _bounces_left: int = MatchSettings.DEFAULTS.bounces
+var _has_bounced := false
 var _shooter: PhysicsBody2D
 var last_bounce_position := Vector2.ZERO
 
 
 func launch(shooter: PhysicsBody2D, muzzle_position: Vector2, direction: Vector2) -> void:
+	_remaining_life = GameSession.match_rules.lifetime
+	_bounces_left = GameSession.match_rules.bounces
 	global_position = shooter.global_position
 	add_collision_exception_with(shooter)
 	_shooter = shooter
@@ -48,6 +50,7 @@ func _travel(remaining: Vector2) -> void:
 			return
 
 		_bounces_left -= 1
+		_has_bounced = true
 		last_bounce_position = position
 		if is_instance_valid(_shooter):
 			remove_collision_exception_with(_shooter)
@@ -91,7 +94,7 @@ func get_state() -> Dictionary:
 		"remaining_life": get_remaining_life(),
 		"bounces_left": get_bounces_left(),
 		"shooter_instance_id": _shooter.get_instance_id() if is_instance_valid(_shooter) else 0,
-		"shooter_collision_exempt": is_instance_valid(_shooter) and _bounces_left == MAX_BOUNCES,
+		"shooter_collision_exempt": is_instance_valid(_shooter) and not _has_bounced,
 		"radius": RADIUS,
 		"damage": DAMAGE,
 	}

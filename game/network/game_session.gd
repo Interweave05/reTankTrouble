@@ -3,13 +3,14 @@ extends Node
 signal status_changed(message: String)
 signal lobby_changed
 
+const PROTOCOL_VERSION := 3
 const PORT := 27042
 const MAX_SLOTS := 4
 const MAX_REMOTE_PEERS := MAX_SLOTS - 1
 const ARENA_PATH := "res://arena/arena.tscn"
 const MENU_PATH := "res://menu/main_menu.tscn"
 const DEFAULT_MAP_DENSITY := 1
-const DEFAULT_TEAM_DAMAGE := false
+const MatchSettings := preload("res://arena/match_settings.gd")
 const MAX_RL_TIME_SCALE := 64.0
 const RL_STEP_TICKS := 4
 const MAX_RL_PARALLEL_GAMES := 16
@@ -25,22 +26,14 @@ const RLTrainingServer := preload("res://network/rl_training_server.gd")
 var arena: Node
 var epoch := 0
 var status := ""
-var match_health := 3
-var match_rounds := 3
-var match_random_maze := false
-var match_map_density := DEFAULT_MAP_DENSITY
-var match_team_damage := DEFAULT_TEAM_DAMAGE
+var match_rules := MatchSettings.DEFAULTS.duplicate()
 var series_active := false
 var match_round := 1
 var match_score := Vector4i.ZERO
 var match_stats := PackedFloat32Array()
 var local_controls := PackedInt32Array(LocalRoster.DEFAULT_CONTROLS)
 var local_teams := PackedInt32Array([0, 1, 2, 3])
-var local_health := 3
-var local_rounds := 3
-var local_random_maze := false
-var local_map_density := DEFAULT_MAP_DENSITY
-var local_team_damage := DEFAULT_TEAM_DAMAGE
+var local_rules := MatchSettings.DEFAULTS.duplicate()
 var local_rl_training := false
 var local_rl_speed := 1.0
 var rl_health := 3
@@ -113,19 +106,33 @@ func start_local(
 	teams: PackedInt32Array, training: bool = false, time_scale: float = 1.0,
 	parallel_games: int = 1,
 ) -> void:
+	var rules := {
+		"health": health, "rounds": rounds, "random_maze": random_maze,
+		"map_density": map_density, "team_damage": team_damage,
+	}
+	if training and controls.has(LocalRoster.ControlMode.RL):
+		rules.ammo = RL_AMMO_PER_TANK
+		rules.seconds = 0
+	start_configured(rules, controls, teams, training, time_scale, parallel_games)
+
+
+func start_configured(
+	rules: Dictionary, controls: PackedInt32Array, teams: PackedInt32Array,
+	training := false, time_scale := 1.0, parallel_games := 1,
+) -> void:
 	if LocalRoster.team_selection_error(controls, teams) != "":
 		return
 	close_room()
-	_set_match_rules(health, rounds, random_maze, map_density, team_damage)
 	local_rl_training = training and controls.has(LocalRoster.ControlMode.RL)
+	match_rules = MatchSettings.normalize(rules)
 	if local_rl_training:
 		# RL 配置独立保存，避免覆盖普通本地游戏的角色与规则草稿。
 		local_rl_speed = clampf(time_scale, 1.0, MAX_RL_TIME_SCALE)
 		rl_parallel_games = clampi(parallel_games, 1, MAX_RL_PARALLEL_GAMES)
-		rl_health = match_health
-		rl_random_maze = match_random_maze
-		rl_map_density = match_map_density
-		rl_team_damage = match_team_damage
+		rl_health = match_rules.health
+		rl_random_maze = match_rules.random_maze
+		rl_map_density = match_rules.map_density
+		rl_team_damage = match_rules.team_damage
 		rl_controls = controls.duplicate()
 		rl_teams = teams.duplicate()
 		rl_time_scale = local_rl_speed
@@ -136,11 +143,7 @@ func start_local(
 		local_rl_speed = 1.0
 		local_controls = controls.duplicate()
 		local_teams = teams.duplicate()
-		local_health = match_health
-		local_rounds = match_rounds
-		local_random_maze = match_random_maze
-		local_map_density = match_map_density
-		local_team_damage = match_team_damage
+		local_rules = match_rules.duplicate()
 	_reset_series()
 	_open_arena()
 
@@ -149,7 +152,7 @@ func next_round(training_seed: int = -1) -> void:
 	if not is_online() or multiplayer.is_server():
 		if local_rl_training:
 			rl_training_round = mini(rl_training_round + 1, MAX_RL_TARGET_ROUNDS)
-		if match_round == match_rounds:
+		if match_round == match_rules.rounds:
 			match_round = 1
 			match_score = Vector4i.ZERO
 			_reset_match_stats()
@@ -187,7 +190,7 @@ func host() -> Error:
 	local_slot = 0
 	match_nicknames = PackedStringArray(["", "", "", ""])
 	match_nicknames[local_slot] = _normalize_nickname(local_nickname)
-	_set_match_rules(3, 3, false, DEFAULT_MAP_DENSITY, DEFAULT_TEAM_DAMAGE)
+	match_rules = MatchSettings.DEFAULTS.duplicate()
 	in_lobby = true
 	_peer = peer
 	multiplayer.multiplayer_peer = peer
@@ -196,14 +199,6 @@ func host() -> Error:
 	peer_ready[1] = true
 	_publish_lobby()
 	return OK
-
-
-func _set_match_rules(health: int, rounds: int, random_maze: bool, map_density: int, team_damage: bool) -> void:
-	match_health = clampi(health, 1, 10)
-	match_rounds = clampi(rounds, 1, 15)
-	match_random_maze = random_maze
-	match_map_density = clampi(map_density, 0, 2)
-	match_team_damage = team_damage
 
 
 func _reset_series() -> void:
@@ -329,7 +324,7 @@ func return_to_menu(message := "") -> void:
 
 
 func _on_connected_to_server() -> void:
-	request_join.rpc_id(1, local_nickname)
+	request_join.rpc_id(1, local_nickname, PROTOCOL_VERSION)
 	_set_status("已连接房间，正在分配玩家席位…")
 
 
@@ -412,8 +407,7 @@ func _send_round(peer_id: int) -> void:
 		return
 	peer_ready[peer_id] = false
 	_begin_round.rpc_id(
-		peer_id, epoch, match_health, match_rounds, match_random_maze,
-		match_round, match_score, maze_seed, match_map_density, match_team_damage,
+		peer_id, epoch, match_rules, match_round, match_score, maze_seed,
 		match_stats, match_controls, match_teams, match_nicknames, int(peer_to_slot[peer_id])
 	)
 
@@ -480,13 +474,13 @@ func _publish_lobby() -> void:
 func _send_lobby(peer_id: int) -> void:
 	_receive_lobby.rpc_id(
 		peer_id, match_controls, match_teams, match_nicknames, lobby_owners,
-		match_health, match_rounds, match_random_maze, match_map_density, match_team_damage
+		match_rules, PROTOCOL_VERSION
 	)
 
 
-func set_lobby_rules(health: int, rounds: int, random_maze: bool, density: int, team_damage: bool) -> void:
+func set_lobby_rules(rules: Dictionary) -> void:
 	if in_lobby and multiplayer.is_server():
-		_set_match_rules(health, rounds, random_maze, density, team_damage)
+		match_rules = MatchSettings.normalize(rules)
 		_publish_lobby()
 
 
@@ -593,9 +587,12 @@ func _apply_lobby_choice(peer_id: int, slot: int, alliance: int, mode: int) -> v
 func _receive_lobby(
 	controls: PackedInt32Array, teams: PackedInt32Array,
 	nicknames: PackedStringArray, owners: PackedInt32Array,
-	health: int, rounds: int, random_maze: bool, density: int, team_damage: bool,
+	rules: Dictionary, version: int = 0,
 ) -> void:
 	if not is_online() or series_active:
+		return
+	if version != PROTOCOL_VERSION:
+		close_room.call_deferred("联机协议版本不一致，请使用相同版本的游戏。")
 		return
 	_connect_timer.stop()
 	in_lobby = true
@@ -603,7 +600,7 @@ func _receive_lobby(
 	match_teams = teams
 	match_nicknames = nicknames
 	lobby_owners = owners
-	_set_match_rules(health, rounds, random_maze, density, team_damage)
+	match_rules = MatchSettings.normalize(rules)
 	local_slot = owners.find(multiplayer.get_unique_id())
 	_set_status("")
 	lobby_changed.emit()
@@ -662,23 +659,34 @@ func _broadcast_round_votes() -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func request_join(nickname: String) -> void:
+func request_join(nickname: String, version: int = 0) -> void:
 	if not is_online() or not multiplayer.is_server():
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
 	if peer_to_slot.has(peer_id):
 		return
+	if version != PROTOCOL_VERSION:
+		_reject_peer(peer_id, "联机协议版本不一致，请使用相同版本的游戏。")
+		return
 	var slot := _find_open_player_slot() if in_lobby else -1
 	if slot < 0:
 		var message := "房间中的玩家席位已满。" if in_lobby else "比赛已开始，请等待房主创建新房间。"
-		reject_join.rpc_id(peer_id, message)
-		_peer.disconnect_peer(peer_id)
+		_reject_peer(peer_id, message)
 		return
 	peer_to_slot[peer_id] = slot
 	slot_to_peer[slot] = peer_id
 	peer_ready[peer_id] = false
 	match_nicknames[slot] = _normalize_nickname(nickname)
 	_publish_lobby()
+
+
+func _reject_peer(peer_id: int, message: String) -> void:
+	# 先让客户端收到原因并自行断开，超时再清理未响应的连接。
+	var server := _peer
+	reject_join.rpc_id(peer_id, message)
+	await get_tree().create_timer(1.0).timeout
+	if _peer == server and multiplayer.get_peers().has(peer_id) and not peer_to_slot.has(peer_id):
+		server.disconnect_peer(peer_id)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -688,9 +696,9 @@ func reject_join(message: String) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _begin_round(
-	round_id: int, health: int, rounds: int, random_maze: bool,
+	round_id: int, rules: Dictionary,
 	current_round: int, score: Vector4i, layout_seed: int,
-	map_density: int, team_damage: bool, stats: PackedFloat32Array,
+	stats: PackedFloat32Array,
 	controls: PackedInt32Array, teams: PackedInt32Array,
 	nicknames: PackedStringArray, assigned_slot: int,
 ) -> void:
@@ -701,8 +709,8 @@ func _begin_round(
 	local_rl_speed = 1.0
 	reset_runtime_time_scale()
 	epoch = round_id
-	_set_match_rules(health, rounds, random_maze, map_density, team_damage)
-	match_round = clampi(current_round, 1, match_rounds)
+	match_rules = MatchSettings.normalize(rules)
+	match_round = clampi(current_round, 1, match_rules.rounds)
 	match_score = score
 	match_stats = stats
 	match_controls = controls
@@ -739,9 +747,9 @@ func ready_guests() -> Array[int]:
 
 
 @rpc("authority", "call_remote", "reliable")
-func show_round_result(round_id: int, result: String, score: Vector4i, stats: PackedFloat32Array, tanks: PackedFloat32Array) -> void:
+func show_round_result(round_id: int, result: String, score: Vector4i, stats: PackedFloat32Array, tanks: PackedFloat32Array, ammo: PackedInt32Array) -> void:
 	if round_id == epoch and is_instance_valid(arena):
-		arena.apply_round_result(result, score, stats, tanks)
+		arena.apply_round_result(result, score, stats, tanks, ammo)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
@@ -789,7 +797,7 @@ func show_shot_sound(round_id: int, slot: int, instant_hit: Vector2) -> void:
 
 @rpc("authority", "call_remote", "unreliable")
 func show_snapshot(
-	round_id: int, tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: Dictionary,
+	round_id: int, tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: Dictionary, ammo: PackedInt32Array,
 ) -> void:
 	if round_id == epoch and is_instance_valid(arena):
-		arena.apply_snapshot(tick, acknowledged, tanks, shots)
+		arena.apply_snapshot(tick, acknowledged, tanks, shots, ammo)

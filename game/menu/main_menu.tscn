@@ -382,11 +382,11 @@ text = "返回主菜单"
 [node name="LocalSetup" type="VBoxContainer" parent="."]
 unique_name_in_owner = true
 visible = false
-offset_left = 300.0
-offset_top = 200.0
-offset_right = 660.0
-offset_bottom = 630.0
-theme_override_constants/separation = 14
+offset_left = 96.0
+offset_top = 178.0
+offset_right = 864.0
+offset_bottom = 713.0
+theme_override_constants/separation = 10
 
 [node name="SetupTitle" type="Label" parent="LocalSetup"]
 unique_name_in_owner = true
@@ -398,62 +398,49 @@ horizontal_alignment = 1
 [node name="Rules" type="GridContainer" parent="LocalSetup"]
 layout_mode = 2
 theme_override_constants/h_separation = 24
-theme_override_constants/v_separation = 12
-columns = 2
+theme_override_constants/v_separation = 8
+columns = 4
 
-[node name="HealthLabel" type="Label" parent="LocalSetup/Rules"]
+[node name="healthLabel" type="Label" parent="LocalSetup/Rules"]
 layout_mode = 2
-text = "每辆坦克血量"
+text = "坦克血量"
 
-[node name="MatchHealth" type="SpinBox" parent="LocalSetup/Rules"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 42)
+[node name="health" type="SpinBox" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
 size_flags_horizontal = 3
-min_value = 1.0
-max_value = 10.0
-value = 3.0
 
-[node name="RoundsLabel" type="Label" parent="LocalSetup/Rules"]
+[node name="roundsLabel" type="Label" parent="LocalSetup/Rules"]
 layout_mode = 2
 text = "对战局数"
 
-[node name="MatchRounds" type="SpinBox" parent="LocalSetup/Rules"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 42)
+[node name="rounds" type="SpinBox" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
 size_flags_horizontal = 3
-min_value = 1.0
-max_value = 15.0
-value = 3.0
 
-[node name="MapLabel" type="Label" parent="LocalSetup/Rules"]
+[node name="random_mazeLabel" type="Label" parent="LocalSetup/Rules"]
 layout_mode = 2
 text = "地图"
 
-[node name="MatchMap" type="OptionButton" parent="LocalSetup/Rules"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 42)
+[node name="random_maze" type="OptionButton" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
 size_flags_horizontal = 3
-selected = 1
 item_count = 2
 popup/item_0/text = "经典地图"
 popup/item_0/id = 0
 popup/item_1/text = "每局随机迷宫"
 popup/item_1/id = 1
 
-[node name="DensityLabel" type="Label" parent="LocalSetup/Rules"]
+[node name="map_densityLabel" type="Label" parent="LocalSetup/Rules"]
 layout_mode = 2
 text = "地图密度"
 
-[node name="MatchDensity" type="OptionButton" parent="LocalSetup/Rules"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 42)
+[node name="map_density" type="OptionButton" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
 size_flags_horizontal = 3
-tooltip_text = "仅用于随机迷宫。密度越高，内部墙段越多。"
-selected = 1
 item_count = 3
 popup/item_0/text = "稀疏"
 popup/item_0/id = 0
@@ -462,20 +449,103 @@ popup/item_1/id = 1
 popup/item_2/text = "密集"
 popup/item_2/id = 2
 
-[node name="TeamDamageLabel" type="Label" parent="LocalSetup/Rules"]
+[node name="secondsLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "单局时间（秒）"
+
+[node name="seconds" type="SpinBox" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="protectionLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "出生保护（秒）"
+
+[node name="protection" type="SpinBox" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ammoLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "每车备弹"
+
+[node name="ammo" type="SpinBox" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="active_limitLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "每车在场弹数"
+
+[node name="active_limit" type="SpinBox" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="bouncesLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "反弹次数"
+
+[node name="bounces" type="SpinBox" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="lifetimeLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "弹丸寿命（秒）"
+
+[node name="lifetime" type="SpinBox" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="cooldownLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "开火间隔（秒）"
+
+[node name="cooldown" type="SpinBox" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="self_damageLabel" type="Label" parent="LocalSetup/Rules"]
+layout_mode = 2
+text = "反弹自伤"
+
+[node name="self_damage" type="CheckButton" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_icons/checked = ExtResource("2_switch_on")
+theme_override_icons/unchecked = ExtResource("3_switch_off")
+text = "允许"
+
+[node name="team_damageLabel" type="Label" parent="LocalSetup/Rules"]
 layout_mode = 2
 text = "队友伤害"
 
-[node name="MatchTeamDamage" type="CheckButton" parent="LocalSetup/Rules"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 42)
+[node name="team_damage" type="CheckButton" parent="LocalSetup/Rules"]
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
 size_flags_horizontal = 3
-button_pressed = false
 theme_override_icons/checked = ExtResource("2_switch_on")
 theme_override_icons/unchecked = ExtResource("3_switch_off")
-text = "允许伤害队友"
-tooltip_text = "开启后，弹丸可以伤害同队坦克。反弹弹丸始终可以伤害开火者。"
+text = "允许"
+
+[node name="ResetRules" type="Button" parent="LocalSetup/Rules"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "恢复默认"
+
+[node name="RuleHint" type="Label" parent="LocalSetup"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "时间、备弹和在场弹数填 0 表示不限。出生保护期间可移动，不能开火。"
+horizontal_alignment = 1
 
 [node name="StartLocal" type="Button" parent="LocalSetup"]
 unique_name_in_owner = true

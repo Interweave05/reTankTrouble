@@ -244,7 +244,7 @@ func _score_plan(sequence: PackedVector2Array, suggested: Vector2) -> Vector2:
 			var accuracy := clampf(1.0 - absf(pose.x.cross(offset)) / 32.0, 0.0, 1.0)
 			var value := accuracy * reward * (1.0 - time * 0.7)
 			future_shot = maxf(future_shot, value)
-			if time >= Tank.FIRE_COOLDOWN:
+			if time >= _tank.fire_interval:
 				after_reload = maxf(after_reload, value)
 		if index == 3 or index == Danger.STEPS - 1:
 			var gain := _tank.global_position.distance_to(_goal) - pose.origin.distance_to(_goal)
@@ -277,7 +277,7 @@ func _try_bank_shot() -> bool:
 			var start := _tank.global_position
 			var direction := heading
 			var distance := 0.0
-			for bounce in range(1, Bullet.MAX_BOUNCES + 1):
+			for bounce in range(1, mini(2, GameSession.match_rules.bounces) + 1):
 				var hit := _danger.wall_hit(start, direction, BANK_RANGE - distance)
 				if hit.is_empty() or start.distance_to(hit.position) < 28.0:
 					break
@@ -331,6 +331,6 @@ func _bank_hit(heading: Vector2, count: int) -> bool:
 		start = impact + hit.normal * 0.5
 	var prediction := _predict_target(distance + start.distance_to(_target.global_position))
 	var offset := prediction - start
-	if distance + offset.length() > BANK_RANGE or offset.dot(heading) <= 0.0 or absf(offset.cross(heading)) > 10.0:
+	if distance + offset.length() > minf(BANK_RANGE, Bullet.SPEED * GameSession.match_rules.lifetime) or offset.dot(heading) <= 0.0 or absf(offset.cross(heading)) > 10.0:
 		return false
 	return _bank_exit_clear(start, start + heading * offset.length())

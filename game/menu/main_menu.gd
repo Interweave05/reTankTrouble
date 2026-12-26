@@ -1,5 +1,6 @@
 extends Control
 
+const MatchSettings := preload("res://arena/match_settings.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 const RESOLUTION_CONFIRM_SECONDS := 10
 const DEFAULT_RESOLUTION := Vector2i(960, 755)
@@ -28,11 +29,7 @@ const WALLS := [
 @onready var rl_scroll: ScrollContainer = %RLScroll
 @onready var role_scroll: ScrollContainer = %RoleScroll
 @onready var role_setup: VBoxContainer = %RoleSetup
-@onready var match_health: SpinBox = %MatchHealth
-@onready var match_rounds: SpinBox = %MatchRounds
-@onready var match_map: OptionButton = %MatchMap
-@onready var match_density: OptionButton = %MatchDensity
-@onready var match_team_damage: CheckButton = %MatchTeamDamage
+@onready var rule_grid: GridContainer = $LocalSetup/Rules
 @onready var lan: VBoxContainer = %Lan
 @onready var join_setup: VBoxContainer = %JoinSetup
 @onready var room_list: ItemList = %RoomList
@@ -58,11 +55,7 @@ var _role_seats: Array[Button] = []
 var _rl_role_types: Array[OptionButton] = []
 var _rl_role_controls: Array[OptionButton] = []
 var _rl_role_teams: Array[OptionButton] = []
-@onready var _local_health := GameSession.local_health
-@onready var _local_rounds := GameSession.local_rounds
-@onready var _local_map := 1 if GameSession.local_random_maze else 0
-@onready var _local_density := GameSession.local_map_density
-@onready var _local_team_damage := GameSession.local_team_damage
+@onready var _local_rules := GameSession.local_rules.duplicate()
 var _local_role_draft := PackedInt32Array()
 var _local_team_draft := PackedInt32Array()
 var _room_search := LanDiscovery.new()
@@ -95,7 +88,16 @@ func _ready() -> void:
 	# 与对局内的退出弹窗共用默认主题，覆盖菜单继承的浅色主题。
 	exit_confirm.theme = ThemeDB.get_default_theme()
 	exit_confirm.confirmed.connect(_leave_room)
-	match_map.item_selected.connect(_update_density_option)
+	for key in MatchSettings.RANGES:
+		var field := rule_grid.get_node(key) as SpinBox
+		if field != null:
+			var limits: Array = MatchSettings.RANGES[key]
+			field.min_value = limits[0]
+			field.max_value = limits[1]
+			field.step = limits[2]
+	rule_grid.get_node("random_maze").item_selected.connect(_update_density_option)
+	rule_grid.get_node("seconds").value_changed.connect(_update_protection_limit)
+	%ResetRules.pressed.connect(_display_rules.bind(MatchSettings.DEFAULTS, true))
 	%RLMap.item_selected.connect(_update_rl_density_option)
 	_local_role_draft = GameSession.local_controls.duplicate()
 	_local_team_draft = GameSession.local_teams.duplicate()
@@ -242,13 +244,7 @@ func _show_local_setup() -> void:
 	%StartLocal.text = "下一步：选择角色"
 	%StartLocal.show()
 	%LocalBack.text = "返回"
-	_set_rules_editable(true)
-	match_health.value = _local_health
-	match_rounds.value = _local_rounds
-	match_map.select(_local_map)
-	match_density.select(_local_density)
-	match_team_damage.set_pressed_no_signal(_local_team_damage)
-	_update_density_option(match_map.selected)
+	_display_rules(_local_rules, true)
 	_show_panel(local_setup, %StartLocal)
 
 
@@ -259,42 +255,46 @@ func _show_room_rules() -> void:
 	%StartLocal.text = "保存设置"
 	%StartLocal.visible = host
 	%LocalBack.text = "返回房间"
-	_set_rules_editable(host)
 	_load_room_rules()
 	_show_panel(local_setup, %StartLocal if host else %LocalBack)
 
 
 func _load_room_rules() -> void:
-	match_health.value = GameSession.match_health
-	match_rounds.value = GameSession.match_rounds
-	match_map.select(1 if GameSession.match_random_maze else 0)
-	match_density.select(GameSession.match_map_density)
-	match_team_damage.set_pressed_no_signal(GameSession.match_team_damage)
-	_update_density_option(match_map.selected)
+	_display_rules(GameSession.match_rules, multiplayer.is_server())
 
 
-func _set_rules_editable(editable: bool) -> void:
-	match_health.editable = editable
-	match_rounds.editable = editable
-	match_map.disabled = not editable
-	match_team_damage.disabled = not editable
+func _display_rules(rules: Dictionary, editable: bool) -> void:
+	%ResetRules.disabled = not editable
+	for key in MatchSettings.DEFAULTS:
+		var field := rule_grid.get_node(key)
+		if field is SpinBox:
+			field.editable = editable
+			field.value = rules[key]
+		elif field is OptionButton:
+			field.disabled = not editable
+			field.select(int(rules[key]))
+		elif field is CheckButton:
+			field.disabled = not editable
+			field.set_pressed_no_signal(rules[key])
+	_update_density_option(int(rules.random_maze))
 
 
 func _start_match() -> void:
-	match_health.apply()
-	match_rounds.apply()
+	var rules := {}
+	for key in MatchSettings.DEFAULTS:
+		var field := rule_grid.get_node(key)
+		if field is SpinBox:
+			field.apply()
+			rules[key] = field.value
+		elif field is OptionButton:
+			rules[key] = field.selected == 1 if key == "random_maze" else field.selected
+		elif field is CheckButton:
+			rules[key] = field.button_pressed
 	if _showing_room_rules:
-		GameSession.set_lobby_rules(
-			int(match_health.value), int(match_rounds.value), match_map.selected == 1,
-			match_density.selected, match_team_damage.button_pressed
-		)
+		GameSession.set_lobby_rules(rules)
 		_return_home()
 		return
-	_local_health = int(match_health.value)
-	_local_rounds = int(match_rounds.value)
-	_local_map = match_map.selected
-	_local_density = match_density.selected
-	_local_team_damage = match_team_damage.button_pressed
+	_local_rules = MatchSettings.normalize(rules)
 	%RoleSetupTitle.text = "选择角色与队伍"
 	_configure_role_type_options()
 	%StartRoles.text = "开始对战"
@@ -674,14 +674,16 @@ func _start_selected_match() -> void:
 		return
 	var controls := _selected_roles()
 	var teams := _selected_teams()
-	GameSession.start_local(
-		_local_health, _local_rounds, _local_map == 1,
-		_local_density, _local_team_damage, controls, teams,
-	)
+	GameSession.start_configured(_local_rules, controls, teams)
+
+
+func _update_protection_limit(seconds: float) -> void:
+	var limit := 3 if seconds == 0.0 else mini(3, int(seconds) - 1)
+	rule_grid.get_node("protection").max_value = limit
 
 
 func _update_density_option(map_index: int) -> void:
-	match_density.disabled = map_index == 0 or match_map.disabled
+	rule_grid.get_node("map_density").disabled = map_index == 0 or rule_grid.get_node("random_maze").disabled
 
 
 func _show_join_setup() -> void:

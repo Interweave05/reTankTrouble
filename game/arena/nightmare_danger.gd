@@ -37,7 +37,7 @@ func rebuild(tanks: Array) -> void:
 		var shooter := shot.get_shooter()
 		if shooter != null and not _tank.get_parent().can_damage(shooter, _tank):
 			continue
-		var exempt := shooter == _tank and shot.get_bounces_left() == Bullet.MAX_BOUNCES
+		var exempt: bool = shooter == _tank and shot.get_bounces_left() == GameSession.match_rules.bounces
 		_trace(shot.global_position, shot.velocity, 0.0, minf(HORIZON, shot.get_remaining_life()),
 			shot.get_bounces_left(), exempt, 1.0)
 	for enemy: Tank in tanks:

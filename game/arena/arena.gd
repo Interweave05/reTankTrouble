@@ -22,6 +22,8 @@ const Bullet := preload("res://projectile/bullet.gd")
 @onready var _combat_audio := $CombatAudio
 
 var _round_finished := false
+var _round_tick := 0
+var _seconds_left: int = GameSession.match_rules.seconds
 var _rl_round_change_pending := false
 var _rl_next_seed := -1
 var _paused_for_dialog := false
@@ -73,15 +75,17 @@ func _enter_tree() -> void:
 		var tank := tanks[team]
 		tank.hull_color = LocalRoster.HULL_COLORS[team]
 		tank.alliance = _alliances[team]
+		tank.fire_interval = GameSession.match_rules.cooldown
 		if GameSession.series_active:
-			tank.max_health = GameSession.match_health
+			tank.max_health = GameSession.match_rules.health
 		if _controls[team] != LocalRoster.ControlMode.EMPTY:
 			_active_teams.append(team)
 			_active_tanks.append(tank)
-	_rules = RoundRules.new(tanks, _active_teams, _alliances, GameSession.local_rl_training, GameSession.match_team_damage)
-	if GameSession.series_active and GameSession.match_random_maze:
+	_rules = RoundRules.new(tanks, _active_teams, _alliances, GameSession.local_rl_training, GameSession.match_rules)
+	_rules.ammo_changed.connect(_update_health)
+	if GameSession.series_active and GameSession.match_rules.random_maze:
 		var maze: Maze = $Maze
-		maze.randomize_layout(GameSession.maze_seed, GameSession.match_map_density)
+		maze.randomize_layout(GameSession.maze_seed, GameSession.match_rules.map_density)
 
 
 func _ready() -> void:
@@ -259,7 +263,7 @@ func refresh_online_configuration(message: String) -> void:
 func _randomize_spawns(routes: AStar2D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = GameSession.maze_seed ^ 0x53504157 if GameSession.series_active else randi()
-	if not GameSession.series_active or not GameSession.match_random_maze:
+	if not GameSession.series_active or not GameSession.match_rules.random_maze:
 		_place_classic_spawns(routes, rng)
 		return
 	var point_ids := routes.get_point_ids()
@@ -340,6 +344,26 @@ func _physics_process(delta: float) -> void:
 		_step_rl()
 	elif not _round_finished:
 		_step_local(delta)
+	if not GameSession.local_rl_training and not _round_finished and not _waiting_for_players and _guest == null:
+		_set_round_tick(_round_tick + 1)
+		var timed_out: bool = _seconds_left == 0 and GameSession.match_rules.seconds > 0
+		var exhausted: bool = GameSession.match_rules.ammo > 0 and _rules.round_over(get_tree())
+		if timed_out or exhausted:
+			# 等本物理帧的弹丸命中处理完，再按存活队伍结算。
+			_finish_round.call_deferred()
+
+
+func _set_round_tick(tick: int) -> void:
+	if tick <= _round_tick:
+		return
+	_round_tick = tick
+	var elapsed := floori(float(tick) / Engine.physics_ticks_per_second)
+	var remaining := maxi(0, GameSession.match_rules.seconds - elapsed)
+	var protection := maxi(0, GameSession.match_rules.protection - elapsed)
+	if _seconds_left != remaining or _rules.protection_left != protection:
+		_seconds_left = remaining
+		_rules.protection_left = protection
+		_update_round_display()
 
 
 func _step_rl() -> void:
@@ -636,16 +660,20 @@ func _publish_snapshot() -> void:
 			var point := projectile.position
 			var bounce := projectile.last_bounce_position
 			shots[projectile.get_instance_id()] = Vector4(point.x, point.y, bounce.x, bounce.y)
-	var tick := Engine.get_physics_frames()
+	var ammo := _rules.ammo if GameSession.match_rules.ammo > 0 else PackedInt32Array()
 	for peer_id in guests:
 		var slot := GameSession.peer_to_slot[peer_id]
-		GameSession.show_snapshot.rpc_id(peer_id, GameSession.epoch, tick, _remote_sequences[slot], tanks, shots)
+		GameSession.show_snapshot.rpc_id(peer_id, GameSession.epoch, _round_tick, _remote_sequences[slot], tanks, shots, ammo)
 	GameSession.flush_gameplay()
 
 
-func apply_snapshot(tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: Dictionary) -> void:
-	if _guest != null and not _round_finished:
+func apply_snapshot(tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: Dictionary, ammo: PackedInt32Array) -> void:
+	if _guest != null and not _round_finished and tick > _round_tick:
+		if ammo.size() == MAX_SLOTS and ammo != _rules.ammo:
+			_rules.ammo = ammo
+			_update_health()
 		_guest.apply_snapshot(tick, acknowledged, tanks, shots)
+		_set_round_tick(tick)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -702,13 +730,15 @@ func _on_health_changed(remaining: int) -> void:
 func _update_health() -> void:
 	for team in _active_teams:
 		var alliance := _alliances[team]
-		hud.set_team_status(team, _team_tanks[team].health, _team_tanks[team].max_health, GameSession.match_score[alliance])
+		hud.set_team_status(team, _team_tanks[team].health, _team_tanks[team].max_health, GameSession.match_score[alliance], _rules.ammo[team])
 	_update_round_display()
 
 
 func _update_round_display() -> void:
 	if not GameSession.local_rl_training:
-		hud.set_round(GameSession.match_round, GameSession.match_rounds)
+		var show_time: bool = not _round_finished and GameSession.match_rules.seconds > 0
+		hud.set_round(GameSession.match_round, GameSession.match_rules.rounds,
+			_seconds_left if show_time else -1, _rules.protection_left)
 
 
 func _finish_round() -> void:
@@ -727,14 +757,14 @@ func _finish_round() -> void:
 			if slot >= 0:
 				_rl_unresolved_shots[slot] += 1
 	get_tree().call_group("projectiles", "queue_free")
-	_round_result = _rules.settle_round()
+	_round_result = _rules.settle_round(GameSession.match_rules.seconds > 0 and _seconds_left == 0)
 	if GameSession.series_active:
 		_update_health()
 	_show_result()
 	if GameSession.is_online():
 		for peer_id in GameSession.ready_guests():
 			sync_round_result(peer_id)
-	elif GameSession.match_round < GameSession.match_rounds:
+	elif not GameSession.local_rl_training and GameSession.match_round < GameSession.match_rules.rounds:
 		_round_countdown.start()
 		hud.set_round_countdown(ceili(_round_countdown.time_left))
 		set_process(true)
@@ -743,17 +773,19 @@ func _finish_round() -> void:
 func sync_round_result(peer_id: int) -> void:
 	if _round_finished:
 		GameSession.show_round_result.rpc_id(
-			peer_id, GameSession.epoch, _round_result, GameSession.match_score, GameSession.match_stats, _tank_snapshot()
+			peer_id, GameSession.epoch, _round_result, GameSession.match_score, GameSession.match_stats, _tank_snapshot(), _rules.ammo
 		)
 
 
-func apply_round_result(result: String, score: Vector4i, stats: PackedFloat32Array, tanks: PackedFloat32Array) -> void:
+func apply_round_result(result: String, score: Vector4i, stats: PackedFloat32Array, tanks: PackedFloat32Array, ammo: PackedInt32Array) -> void:
 	if _guest == null or _round_finished or tanks.size() != MAX_SLOTS * 4:
 		return
 	_round_finished = true
 	_round_result = result
 	GameSession.match_score = score
 	GameSession.match_stats = stats
+	_rules.ammo = ammo
+	_rules.protection_left = 0
 	_guest.finish(tanks)
 	_update_health()
 	_show_result()
@@ -762,7 +794,7 @@ func apply_round_result(result: String, score: Vector4i, stats: PackedFloat32Arr
 func _show_result() -> void:
 	if GameSession.local_rl_training:
 		return
-	var series_finished := GameSession.series_active and GameSession.match_round == GameSession.match_rounds
+	var series_finished: bool = GameSession.series_active and GameSession.match_round == GameSession.match_rules.rounds
 	hud.show_round_result(_round_result, GameSession.is_online(), series_finished, GameSession.match_score, GameSession.match_stats)
 	if GameSession.is_online():
 		hud.set_next_round_votes(_next_round_votes, GameSession.local_slot)
