@@ -344,6 +344,8 @@
 
 `match.statistics[].values.wall_blocked_distance` 是每辆坦克本局被墙体阻挡的累计移动距离，单位为像素，下一局清零。
 
+`match.statistics[].values.wall_blocked_seconds` 是本局移动被墙阻挡的累计仿真秒数。每个存在被阻挡位移的物理步都累计该步时长，持续顶墙会连续增加，下一局清零。`wall_contacts` 记录开始受阻的次数。训练端同时记录持续时间、受阻时间比例和被阻挡距离。
+
 | 顶层字段 | 内容 |
 | --- | --- |
 | `server_time`, `physics_tick`, `physics_hz` | 服务端时间、物理帧号和固定物理频率 |
@@ -393,6 +395,8 @@
 该请求只允许本地游戏中的强化学习席位使用。服务端会重建竞技场，旧席位绑定失效；训练程序应等待新的 `welcome` 或 `available_slots_changed`，重新认领席位并继续读取 `observation`。若当前阶段不是 `round_finished`，返回 `round_not_finished`。
 
 `welcome.restart_round: true` 表示支持在训练超时后主动重开。发送 `{"type":"restart_round","match_id":"1764211200-123456789-42"}`，成功时收到 `restart_round_ack`。服务端重建竞技场并生成新的 `match_id`。客户端应等待新的标识后再认领席位。
+
+`next_round` 和 `restart_round` 可带可选整数 `seed`，范围为 `0..2147483647`。服务端用它设置下一局的 `match.map_seed`，确定地图、出生点和训练内置 AI 的随机序列。省略时继续生成随机地图种子。该字段仅用于本地强化学习对局。
 
 ## 对局切换
 

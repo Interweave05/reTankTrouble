@@ -143,7 +143,7 @@ python -m tank_rl.launcher --config configs/train_ppo.yaml --no-headless
 ## 输出
 
 - `models/ppo_tank_multi.zip`：最终 PPO 模型
-- `models/ppo_tank_multi_*_steps.zip`：检查点
+- `models/<运行目录>/ppo_tank_multi_*_steps.zip`：检查点。每次启动都会打印独立保存目录，续训时将该目录下的文件路径传给 --resume，旧版根目录下的检查点也可继续使用。
 - `logs/tensorboard/`：TensorBoard 日志
 - `logs/godot/`：自动启动时的 Godot 日志
 
@@ -158,12 +158,15 @@ tensorboard --logdir logs/tensorboard
 | `win_rate_vs_ai` | 对手全由内置 AI 驾驶的正常结局中，训练队获胜的比例。平局计入分母，步数上限截断的回合跳过。 |
 | `hit_rate`、`enemy_damage_per_episode`、`enemy_kills_per_episode` | 命中敌方的弹丸数除以实射数，以及受控坦克每回合合计造成的有效敌方伤害和击杀。 |
 | `wall_contacts_per_100_steps` | 每 100 个存活坦克决策步中，移动开始被墙阻挡的次数。持续顶墙算一次。 |
+| `wall_blocked_seconds_per_episode` | 每回合受控坦克被墙阻挡移动的累计仿真秒数，多车时累加。按游戏物理步计时，持续顶墙期间每步累计。 |
+| `wall_blocked_time_ratio` | 被墙阻挡移动的累计时间除以受控坦克存活的累计时间，比例为 0 到 1。 |
+| `wall_blocked_distance_per_episode` | 每回合被墙体阻挡的累计移动距离，单位为像素。 |
 | `first_enemy_seen_seconds` | 从开局到每辆受控坦克首次与存活敌车之间出现无遮挡视线的平均仿真秒数。开局可见记 0，始终未发现的样本跳过；有效样本数为 `enemy_discoveries`。 |
 | `bullet_evasion_rate` | 用预测弹道估计敌方弹丸威胁。移动出预测弹道且未被同一发命中计为躲避，实测命中计为失败。弹丸被提前清除而无法判定的样本跳过，分母见 `evasion_samples`。 |
 | `invalid_fire_per_episode`、`blocked_fire_per_episode` | 无效开火包括未发射的开火指令和已结束但未命中敌方的弹丸。分开记录未发射指令，回合结束时仍在途的弹丸跳过。 |
 | `reverse_action_ratio`、`rapid_reversals_per_episode` | 存活坦克决策步中倒退指令的占比，以及每回合快速前后换向次数。快速换向沿用 `reward.rapid_reversal_window` 的时长定义，默认 0.25 仿真秒。 |
 
-撞墙和躲弹统计需要更新后的 Godot 项目。使用已有模型续训也会记录这些指标。
+撞墙和躲弹统计需要更新后的 Godot 项目。使用已有模型续训也会记录这些指标。持续受阻指标需要游戏提供 `wall_blocked_seconds`，连接旧游戏时会跳过这些指标。
 
 ## 主要配置
 
@@ -189,7 +192,7 @@ tensorboard --logdir logs/tensorboard
 
 默认奖励同时塑造三类行为：
 
-- 主动搜索：在 48×48 可通行栅格上计算到最近敌人的 BFS 路径距离。接近奖励只计算己方移动带来的路径缩短，敌方主动靠近不会产生奖励。每个敌人在每局中只在第一次建立视线时给予一次探索奖励。
+- 主动搜索：在按实际墙体厚度构建的 48×48 图上用 Dijkstra 计算路径距离，横向、纵向和斜向边均使用像素长度。真实位置通过可通行线段连接距离场，计入同一格内的位移。无可通行路径时暂停接近奖励。接近奖励只计算己方移动带来的路径缩短，敌方主动靠近不会产生奖励。每个敌人在每局中只在第一次建立视线时给予一次探索奖励。旧配置中的 `navigation_clearance` 已停用。
 - 主动交战：只有命中敌方才获得伤害和击杀奖励。命中队友、反弹自伤、自己受伤和阵亡分别使用独立惩罚。
 - 主动躲避：预测每枚弹丸在剩余寿命内对己方坦克的最近距离和到达时间，并按照地图墙段模拟剩余反弹。主动降低威胁会得到奖励，处于威胁轨迹中会有轻惩罚。脱离奖励会重新预测旧弹丸对车辆新位置的威胁，仅在实际危险度下降时发放。
 
@@ -206,7 +209,7 @@ tensorboard --logdir logs/tensorboard
 | `enemy_approach` | `+0.85` | 到最近敌人的可通行路径距离缩短 |
 | `enemy_visibility` | `+0.12` | 首次因自身移动建立对敌方的视线 |
 | `search_exploration` | `+0.025` | 寻敌阶段无碰墙地首次进入一个 32 像素网格，每局每格只计一次 |
-| `search_stall` | `-0.06/秒` | 寻敌时连续 0.75 秒未离开 12 像素范围后，按停滞时长扣分。180 像素内有可见敌人或有弹丸威胁时暂停计分 |
+| `search_stall` | `-0.06/秒` | 首次采样保留 0.75 仿真秒宽限，此后检查最近 2 秒的净位移，不足 24 像素时按当前步时长扣分。窗口不足 2 秒时使用已有历史，往返移动保留连续历史。战斗、弹丸威胁或空弹时按 `stall_combat_scale=0.25` 计分。当前步造成敌方伤害或主动降低弹丸威胁时免扣 |
 | `bullet_avoidance` | `+0.90` | 移动后降低其他坦克发射的弹丸威胁 |
 | `bullet_danger` | `-0.06` | 每步按最高弹丸危险度轻惩罚 |
 | `bullet_evaded` | `+0.35` | 脱离其他坦克发射的近距离威胁，每枚弹丸对同一席位只计一次，每步最多计两枚 |
@@ -245,8 +248,7 @@ cd rl
 python -m tank_rl.evaluate --config configs/evaluate.yaml --episodes 10
 ```
 
-评估程序使用同一套队伍选择规则，并把每局回报、比分和统计写入
-`logs/evaluation.json`。
+评估程序使用同一套队伍选择规则，并把每局回报、比分和统计写入 `logs/evaluation.json`。默认分别评估确定性动作和随机采样动作各 10 局，两组使用相同的场景种子序列。可用 `--mode deterministic` 或 `--mode stochastic` 单独评估，用 `--seed 10000` 指定序列起点。比较模型时保持布局、血量、地图密度、奖励配置、种子和局数一致。更新后需重新启动 Godot 游戏以启用种子协议。
 
 ## 常见问题
 
@@ -265,3 +267,19 @@ python -m tank_rl.evaluate --config configs/evaluate.yaml --episodes 10
 可以使用 `tank_rl.client.RLClient` 自己认领一个或多个席位，也可以复用
 `tank_rl.multi_env.TankRLMultiEnv`。完整协议见
 [`../docs/rl_training_protocol.md`](../docs/rl_training_protocol.md)。
+
+## 续训参数与诊断日志
+
+`--resume` 会加载检查点权重，并覆盖 YAML 中明确填写的 PPO 参数。未填写的参数沿用检查点值。启动时输出实际参数。本次默认将 `n_epochs` 设为 5、`target_kl` 设为 0.02，减少每批样本的重复更新并启用 KL 提前停止。模型的观测编码和动作编码继续兼容现有检查点。
+
+行为日志新增以下指标，按最近 100 个完整 episode 汇总。
+
+- `stationary_seconds_per_episode` 和 `stationary_time_ratio` 使用实际位移计算，速度低于 5 像素/秒记为静止。
+- `moving_turning_time_ratio` 统计实际速度至少 5 像素/秒且实际角速度至少 0.1 弧度/秒的时间比例。
+- `active_discovery_rate` 的分母是开局看不到任何敌人的受控车辆数，分子是其中后来因自身移动建立新视线的车辆数。固定当前敌人位置，旧位置仍不可见才计入。该指标衡量可观测的移动归因，不能证明策略的主观意图。
+- `active_enemy_seen_seconds` 仅统计主动发现成功的车辆，配合 `active_search_samples`、`active_enemy_discoveries` 阅读。
+- `reward_sum/*` 是各奖励项的每局平均累计值，聚合方式与 `reward_mode` 一致。
+- `reward_triggers/*` 是各聚合奖励项非零的决策步数的每局平均值。
+- `ai_timeouts` 记录对内置 AI 的超时局。超时计入胜率分母。
+
+导航使用圆形净空近似矩形车身的安全空间。贴墙位置无法连接安全距离场时不发接近奖励，仍可获得探索、实际交战和躲弹奖励。前进与后退采用相同的停滞和移动标准。
