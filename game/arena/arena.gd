@@ -9,6 +9,7 @@ const LocalRoster := preload("res://arena/local_roster.gd")
 const ArenaObservations := preload("res://arena/arena_observations.gd")
 const RoundRules := preload("res://arena/round_rules.gd")
 const TankAI := preload("res://arena/tank_ai.gd")
+const NightmareAI := preload("res://arena/nightmare_ai.gd")
 const Tank := preload("res://tank/tank.gd")
 const Maze := preload("res://arena/maze.gd")
 const Bullet := preload("res://projectile/bullet.gd")
@@ -39,6 +40,7 @@ var _nicknames := PackedStringArray()
 var _active_teams: Array[int] = []
 var _active_tanks: Array[Tank] = []
 var _bots: Dictionary[int, TankAI] = {}
+var _team_plans := {}
 var _pending_fire: Dictionary[int, bool] = {}
 var _routes: AStar2D
 var _combat_events: Array[Dictionary] = []
@@ -135,7 +137,11 @@ func _ready() -> void:
 func _create_bots() -> void:
 	for team in _active_teams:
 		var mode := _controls[team]
-		if (LocalRoster.BOT_MODES.has(mode) or mode == LocalRoster.ControlMode.RL) and not _bots.has(team):
+		if _bots.has(team):
+			continue
+		if mode == LocalRoster.ControlMode.AI_NIGHTMARE:
+			_bots[team] = NightmareAI.new(_team_tanks[team], _maze, _routes, mode, _team_plans)
+		elif LocalRoster.BOT_MODES.has(mode) or mode == LocalRoster.ControlMode.RL:
 			_bots[team] = TankAI.new(_team_tanks[team], _maze, _routes, mode)
 
 

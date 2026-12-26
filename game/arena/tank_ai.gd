@@ -16,8 +16,10 @@ const Roster := preload("res://arena/local_roster.gd")
 var _easy := false
 var _hard := false
 var _crazy := false
+var _aim_gain := 3.0
 var _tactical := false
 var _dodge_check := 0.0
+var _dodge_interval := 0.13
 var _dodge := Vector2.INF
 var _bank_check := 0.0
 var _bank_point := Vector2.INF
@@ -55,9 +57,13 @@ func _init(tank: Tank, maze: Maze, routes: AStar2D, mode: int) -> void:
 	_maze = maze
 	_routes = routes
 	_easy = mode == Roster.ControlMode.AI_EASY
-	_crazy = mode == Roster.ControlMode.AI_CRAZY
+	_crazy = mode == Roster.ControlMode.AI_CRAZY or mode == Roster.ControlMode.AI_NIGHTMARE
 	_hard = _crazy or mode == Roster.ControlMode.AI_HARD
+	if _hard:
+		_dodge_interval = 0.065
 	if _crazy:
+		_aim_gain = 7.0
+		_dodge_interval = 0.035
 		_shot_wait = 0.0
 	_tactical = not _easy and not GameSession.local_rl_training
 	if GameSession.local_rl_training:
@@ -122,7 +128,7 @@ func step(delta: float, opponents: Array) -> void:
 			throttle = _combat_throttle(aim_error)
 		elif absf(aim_error) < 0.35 and offset.length() > 130.0 and _maze.can_drive_between(origin, _target.global_position):
 			throttle = 0.72
-		_tank.set_drive(throttle, aim_error * (7.0 if _crazy else 3.0))
+		_tank.set_drive(throttle, aim_error * _aim_gain)
 		if absf(aim_error) <= AIM_TOLERANCE and _shot_wait == 0.0:
 			_try_direct_shot(offset)
 		return
@@ -164,9 +170,7 @@ func _combat_throttle(error: float) -> float:
 func _avoid_shots(delta: float, tanks: Array) -> bool:
 	_dodge_check -= delta
 	if _dodge_check <= 0.0:
-		_dodge_check = 0.065 if _hard else 0.13
-		if _crazy:
-			_dodge_check = 0.035
+		_dodge_check = _dodge_interval
 		_dodge = _choose_dodge(tanks)
 	if _dodge == Vector2.INF:
 		return false
@@ -275,7 +279,7 @@ func _try_bank_shot() -> bool:
 	var origin := _tank.global_position
 	var incoming := _bank_point - origin
 	var error := angle_difference(_tank.global_rotation, incoming.angle())
-	_tank.set_drive(0.0, error * (7.0 if _crazy else 4.0))
+	_tank.set_drive(0.0, error * maxf(4.0, _aim_gain))
 	var heading := _tank.global_transform.x
 	if absf(error) < 0.025 and _shot_wait <= 0.0:
 		# 用实际炮口方向复核交点和反射后的射线，避免转向过程中目标已移走。
@@ -501,6 +505,7 @@ func _choose_attack_position(require_sight := false) -> void:
 			if _has_clear_shot_from(point, _target.global_position):
 				score -= 120.0
 			score += _rng.randf() * 12.0
+		score += _position_bias(point)
 		if score < best_score:
 			best_score = score
 			best_point = point
@@ -510,6 +515,14 @@ func _choose_attack_position(require_sight := false) -> void:
 	_reposition = best_point
 	_path = best_path
 	_waypoint = 1 if _maze.can_drive_between(origin, best_path[1]) else 0
+
+
+func _team_bias(_enemy: Tank) -> float:
+	return 0.0
+
+
+func _position_bias(_point: Vector2) -> float:
+	return 0.0
 
 
 func _plan_route(opponents: Array) -> void:
@@ -542,6 +555,7 @@ func _plan_route(opponents: Array) -> void:
 			score = origin.distance_to(route[0]) + destination.distance_to(route[-1])
 			for index in range(1, route.size()):
 				score += route[index - 1].distance_to(route[index])
+		score += _team_bias(opponent)
 		if opponent == previous_target:
 			score -= 65.0
 		if score < nearest:
