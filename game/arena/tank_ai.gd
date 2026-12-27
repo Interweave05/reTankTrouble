@@ -16,6 +16,7 @@ const Roster := preload("res://arena/local_roster.gd")
 var _easy := false
 var _hard := false
 var _crazy := false
+var _nightmare := false
 var _aim_gain := 3.0
 var _tactical := false
 var _dodge_check := 0.0
@@ -59,14 +60,15 @@ func _init(tank: Tank, maze: Maze, routes: AStar2D, mode: int) -> void:
 	_maze = maze
 	_routes = routes
 	_easy = mode == Roster.ControlMode.AI_EASY
+	_nightmare = mode == Roster.ControlMode.AI_NIGHTMARE
 	_crazy = mode == Roster.ControlMode.AI_CRAZY or mode == Roster.ControlMode.AI_NIGHTMARE
 	_hard = _crazy or mode == Roster.ControlMode.AI_HARD
 	if _hard:
 		_dodge_interval = 0.065
 	if _crazy:
-		_aim_gain = 7.0
-		_dodge_interval = 0.035
-		_shot_wait = 0.0
+		_aim_gain = 7.0 if _nightmare else 4.0
+		_dodge_interval = 0.035 if _nightmare else 0.065
+		_shot_wait = 0.0 if _nightmare else SHOT_INTERVAL
 	_tactical = not _easy and not GameSession.local_rl_training
 	if GameSession.local_rl_training:
 		_rng.seed = GameSession.maze_seed ^ hash(str(tank.get_path()))
@@ -109,8 +111,17 @@ func _think(delta: float, opponents: Array) -> void:
 		_dodge_check = 0.0
 		return
 	if _tactical and _avoid_shots(delta, opponents):
-		if _crazy and _shot_wait == 0.0 and _has_clear_shot(_target.global_position):
+		# 困难及以上可以在闪避来弹的同时抓住直射窗口；普通 AI 仍专注躲避。
+		if _hard and _shot_wait == 0.0 and _has_clear_shot(_target.global_position):
 			_try_direct_shot(_aim_offset())
+			# 闪避会暂时冻结瞄准转向；预测点不共线时仍复核当前车身，
+			# 避免高档 AI 在有射击窗口时因提前量而整段停火。
+			if _shot_wait == 0.0:
+				_try_direct_shot(_target.global_position - origin)
+			if _shot_wait == 0.0:
+				var dodge_aim := _aim_offset()
+				var dodge_error := wrapf(dodge_aim.angle() - _tank.global_rotation, -PI, PI)
+				_drive.y = clampf(dodge_error * _aim_gain, -1.0, 1.0)
 		return
 	_watch_progress(delta)
 	var visible := _has_clear_shot(_target.global_position)
@@ -157,7 +168,7 @@ func _try_direct_shot(offset: Vector2) -> void:
 func _fire() -> void:
 	if _tank.get_parent().request_tank_fire(_tank):
 		_shot_wait = 0.95 if _easy else SHOT_INTERVAL
-		_shot_wait = _tank.get_fire_cooldown() if _crazy else maxf(_shot_wait, _tank.get_fire_cooldown())
+		_shot_wait = _tank.get_fire_cooldown() if _nightmare else maxf(_shot_wait, _tank.get_fire_cooldown())
 
 
 func _combat_throttle(error: float) -> float:
@@ -540,7 +551,7 @@ func _position_bias(_point: Vector2) -> float:
 
 func _plan_route(opponents: Array) -> void:
 	var previous_target := _target
-	_refresh_left = 0.18 if _crazy else TARGET_REFRESH
+	_refresh_left = 0.18 if _nightmare else TARGET_REFRESH
 	var origin := _tank.global_position
 	var start := _routes.get_closest_point(origin)
 	var selected: Tank
