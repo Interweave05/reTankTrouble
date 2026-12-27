@@ -9,9 +9,17 @@ const QUERY_INTERVAL_MS := 1200
 const ROOM_TIMEOUT_MS := 4000
 const PACKETS_PER_FRAME := 32
 
-var _query := "reTankTrouble/lan/2?".to_ascii_buffer()
-var _reply := "reTankTrouble/lan/2!".to_ascii_buffer()
+const REPLY_PREFIX := "reTankTrouble/lan/4!"
+var _query := "reTankTrouble/lan/4?".to_ascii_buffer()
+var _reply := (REPLY_PREFIX + str(get_instance_id()) + "-" + str(Time.get_unix_time_from_system())).to_ascii_buffer()
+var _room_ids: Dictionary[String, String] = {}
+var _retry := false
+var _failed_sends := {}
 var _socket := PacketPeerUDP.new()
+var _search_sockets: Array[PacketPeerUDP] = []
+var _interface_id := ""
+var _devices: Array[Dictionary] = []
+var _refresh_at := 0
 var _advertising := false
 var _next_query := 0
 var _last_seen: Dictionary[String, int] = {}
@@ -53,37 +61,71 @@ func stop() -> void:
 	set_process(false)
 	# 关闭套接字会释放全部组播成员关系，即使网卡已被拔出。
 	_socket.close()
+	for socket in _search_sockets:
+		socket.close()
+	_search_sockets.clear()
 	_advertising = false
 	_last_seen.clear()
+	_room_ids.clear()
+	_failed_sends.clear()
+	_retry = false
 
 
 func _listen(port: int, advertising: bool, interface_id: String) -> Error:
 	stop()
-	var devices := interfaces()
-	var bind_ip := "0.0.0.0"
-	for device in devices:
+	_interface_id = interface_id
+	_devices = interfaces()
+	_refresh_at = Time.get_ticks_msec() + ROOM_TIMEOUT_MS
+	var selected := _devices
+	for device in _devices:
 		if device.id == interface_id:
-			devices = [device]
-			if not advertising:
-				bind_ip = device.ip
+			selected = [device]
 			break
-	# 主机须监听通配地址才能接收发往广播和组播地址的查询。
-	var error := _socket.bind(port, bind_ip)
-	if error != OK and bind_ip != "0.0.0.0":
-		error = _socket.bind(port, "0.0.0.0")
-	if error != OK:
-		return error
 	_advertising = advertising
 	_next_query = 0
-	_socket.set_broadcast_enabled(true)
 	if advertising:
-		for device in devices:
-			_socket.join_multicast_group(MULTICAST_ADDRESS, device.id)
+		var error := _socket.bind(port, "0.0.0.0")
+		if error != OK:
+			return error
+		for device in selected:
+			var joined := _socket.join_multicast_group(MULTICAST_ADDRESS, device.id)
+			if joined != OK:
+				push_warning("网卡 %s (%s) 加入组播失败，保留广播发现：%s" % [
+					device.label, device.ip, error_string(joined)])
+	else:
+		# 每张网卡单独收发，避免默认路由把查询全部送进虚拟网卡。
+		for device in selected:
+			_add_search_socket(device.ip)
+		if _search_sockets.is_empty():
+			_add_search_socket("0.0.0.0")
+		if _search_sockets.is_empty():
+			return ERR_CANT_CREATE
 	set_process(true)
 	return OK
 
 
+func _add_search_socket(ip: String) -> void:
+	var socket := PacketPeerUDP.new()
+	if socket.bind(0, ip) == OK:
+		socket.set_broadcast_enabled(true)
+		_search_sockets.append(socket)
+
+
 func _process(_delta: float) -> void:
+	if Time.get_ticks_msec() >= _refresh_at:
+		_refresh_at = Time.get_ticks_msec() + ROOM_TIMEOUT_MS
+		if _retry or interfaces() != _devices:
+			var host := _advertising
+			if not host:
+				_last_seen.clear()
+				_emit_rooms()
+			if _listen(DISCOVERY_PORT if host else 0, host, _interface_id) != OK:
+				_advertising = host
+				_retry = true
+				set_process(true)
+				return
+	if _retry:
+		return
 	if _advertising:
 		_reply_to_queries()
 	else:
@@ -102,29 +144,50 @@ func _search() -> void:
 	var now := Time.get_ticks_msec()
 	if now >= _next_query:
 		_next_query = now + QUERY_INTERVAL_MS
-		_send_query(MULTICAST_ADDRESS)
-		_send_query(BROADCAST_ADDRESS)
+		for socket in _search_sockets:
+			_send_query(socket, MULTICAST_ADDRESS)
+			_send_query(socket, BROADCAST_ADDRESS)
 
 	var changed := false
-	for _index in range(mini(_socket.get_available_packet_count(), PACKETS_PER_FRAME)):
-		if _socket.get_packet() != _reply or _socket.get_packet_port() != DISCOVERY_PORT:
-			continue
-		var address := _socket.get_packet_ip()
-		if not _last_seen.has(address):
-			changed = true
-		_last_seen[address] = now
+	for socket in _search_sockets:
+		for _index in range(mini(socket.get_available_packet_count(), PACKETS_PER_FRAME)):
+			var packet := socket.get_packet()
+			if packet.size() > 96 or socket.get_packet_port() != DISCOVERY_PORT:
+				continue
+			var room := packet.get_string_from_ascii()
+			if not room.begins_with(REPLY_PREFIX) or room.length() == REPLY_PREFIX.length():
+				continue
+			var address := socket.get_packet_ip()
+			if _room_ids.get(address, "") != room:
+				changed = true
+				_room_ids[address] = room
+			_last_seen[address] = now
 
 	for address in _last_seen.keys():
 		if now - _last_seen[address] >= ROOM_TIMEOUT_MS:
 			_last_seen.erase(address)
+			_room_ids.erase(address)
 			changed = true
 	if changed:
-		var addresses: Array[String] = []
-		addresses.assign(_last_seen.keys())
-		addresses.sort()
-		rooms_changed.emit(addresses)
+		_emit_rooms()
 
 
-func _send_query(address: String) -> void:
-	if _socket.set_dest_address(address, DISCOVERY_PORT) == OK:
-		_socket.put_packet(_query)
+func _emit_rooms() -> void:
+	var addresses: Array[String] = []
+	var seen := {}
+	for address in _last_seen:
+		var room := _room_ids[address]
+		if not seen.has(room):
+			seen[room] = true
+			addresses.append(address)
+	addresses.sort()
+	rooms_changed.emit(addresses)
+
+
+func _send_query(socket: PacketPeerUDP, address: String) -> void:
+	var error := socket.set_dest_address(address, DISCOVERY_PORT)
+	if error == OK:
+		error = socket.put_packet(_query)
+	if error != OK and not _failed_sends.has(address):
+		_failed_sends[address] = true
+		push_warning("搜房请求发送失败 %s：%s" % [address, error_string(error)])
