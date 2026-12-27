@@ -86,6 +86,7 @@ func rl_training_observation(slot: int, include_frame: bool, phase: String, stat
 			"target_rounds": GameSession.rl_target_rounds if GameSession.local_rl_training else 0,
 			"map_seed": GameSession.maze_seed,
 			"random_maze": GameSession.match_rules.random_maze,
+			"open_field": GameSession.match_rules.open_field,
 			"map_density": GameSession.match_rules.map_density,
 			"health": GameSession.match_rules.health,
 			"team_damage": GameSession.match_rules.team_damage,

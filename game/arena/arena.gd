@@ -90,10 +90,13 @@ func _enter_tree() -> void:
 			_active_tanks.append(tank)
 	_rules = RoundRules.new(tanks, _active_teams, _alliances, GameSession.local_rl_training, GameSession.match_rules)
 	_rules.ammo_changed.connect(_update_health)
-	if GameSession.series_active and GameSession.match_rules.random_maze:
+	if GameSession.series_active:
 		var maze: Maze = $Maze
-		maze.randomize_layout(GameSession.maze_seed, GameSession.match_rules.map_density,
-			not GameSession.local_rl_training, GameSession.match_rules.symmetric)
+		if GameSession.match_rules.open_field:
+			maze.wall_points = PackedVector2Array()
+		elif GameSession.match_rules.random_maze:
+			maze.randomize_layout(GameSession.maze_seed, GameSession.match_rules.map_density,
+				not GameSession.local_rl_training, GameSession.match_rules.symmetric)
 
 
 func _ready() -> void:

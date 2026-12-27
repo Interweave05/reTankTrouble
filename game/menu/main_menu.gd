@@ -272,7 +272,7 @@ func _display_rules(rules: Dictionary, editable: bool) -> void:
 	%ResetRules.disabled = not editable
 	rule_grid.get_node("map_seed").min_value = 0
 	for key in MatchSettings.DEFAULTS:
-		if key == "symmetric":
+		if key in ["symmetric", "open_field"]:
 			continue
 		var field := rule_grid.get_node(key)
 		if field is SpinBox:
@@ -284,7 +284,9 @@ func _display_rules(rules: Dictionary, editable: bool) -> void:
 		elif field is CheckButton:
 			field.disabled = not editable
 			field.set_pressed_no_signal(rules[key])
-	if rules.random_maze and rules.symmetric:
+	if rules.open_field:
+		rule_grid.get_node("random_maze").select(3)
+	elif rules.random_maze and rules.symmetric:
 		rule_grid.get_node("random_maze").select(2)
 	_update_density_option(rule_grid.get_node("random_maze").selected)
 
@@ -292,7 +294,7 @@ func _display_rules(rules: Dictionary, editable: bool) -> void:
 func _start_match() -> void:
 	var rules := {}
 	for key in MatchSettings.DEFAULTS:
-		if key == "symmetric":
+		if key in ["symmetric", "open_field"]:
 			continue
 		var field := rule_grid.get_node(key)
 		if field is SpinBox:
@@ -300,8 +302,9 @@ func _start_match() -> void:
 			rules[key] = field.value
 		elif field is OptionButton:
 			if key == "random_maze":
-				rules[key] = field.selected > 0
+				rules[key] = field.selected > 0 and field.selected < 3
 				rules.symmetric = field.selected == 2
+				rules.open_field = field.selected == 3
 			else:
 				rules[key] = field.selected
 		elif field is CheckButton:
@@ -699,7 +702,7 @@ func _update_protection_limit(seconds: float) -> void:
 
 
 func _update_density_option(map_index: int) -> void:
-	var editable: bool = map_index != 0 and not rule_grid.get_node("random_maze").disabled
+	var editable: bool = map_index > 0 and map_index < 3 and not rule_grid.get_node("random_maze").disabled
 	rule_grid.get_node("map_density").disabled = not editable
 	var seed_field := rule_grid.get_node("map_seed") as SpinBox
 	seed_field.editable = editable
@@ -707,7 +710,10 @@ func _update_density_option(map_index: int) -> void:
 		_shuffle_map()
 	seed_field.min_value = 1 if editable else 0
 	%ShuffleMap.disabled = not editable
-	%MapHint.text = "首局预览\n后续每局种子加 1" if map_index > 0 else "经典地图\n固定布局"
+	%MapHint.text = (
+		"纯空地\n仅保留四周边界墙" if map_index == 3
+		else ("首局预览\n后续每局种子加 1" if map_index > 0 else "经典地图\n固定布局")
+	)
 	%MapPreview.queue_redraw()
 
 
@@ -718,7 +724,9 @@ func _shuffle_map() -> void:
 func _draw_preview() -> void:
 	var maze := Maze.new()
 	var mode: int = rule_grid.get_node("random_maze").selected
-	if mode > 0:
+	if mode == 3:
+		maze.wall_points = PackedVector2Array()
+	elif mode > 0:
 		maze.randomize_layout(int(rule_grid.get_node("map_seed").value),
 			rule_grid.get_node("map_density").selected, true, mode == 2)
 	var preview: Control = %MapPreview

@@ -427,13 +427,15 @@ text = "地图"
 custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
 size_flags_horizontal = 3
-item_count = 3
+item_count = 4
 popup/item_0/text = "经典地图"
 popup/item_0/id = 0
 popup/item_1/text = "每局随机迷宫"
 popup/item_1/id = 1
 popup/item_2/text = "左右对称迷宫"
 popup/item_2/id = 2
+popup/item_3/text = "纯空地"
+popup/item_3/id = 3
 
 [node name="map_densityLabel" type="Label" parent="LocalSetup/Rules"]
 layout_mode = 2

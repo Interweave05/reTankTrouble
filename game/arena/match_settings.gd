@@ -2,7 +2,7 @@ extends RefCounted
 
 const DEFAULTS := {
 	"health": 3, "rounds": 3,
-	"random_maze": false, "map_density": 1, "symmetric": false, "map_seed": 0,
+	"random_maze": false, "open_field": false, "map_density": 1, "symmetric": false, "map_seed": 0,
 	"seconds": 180, "protection": 0,
 	"ammo": 0, "active_limit": 0,
 	"bounces": 2, "lifetime": 3.0,
