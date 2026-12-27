@@ -25,7 +25,7 @@
 | Windows | [x64 · ZIP][win64] | [x86 · ZIP][win32] | 双击 `reTankTrouble.exe` |
 | Linux | [x64 · tar.gz][linux64] | [x86 · tar.gz][linux32] | 在游戏目录运行 `./reTankTrouble` |
 
-完整解压后，让 `reTankTrouble.pck` 和可执行文件留在同一目录。上表对应 **v0.1.0**，后续版本和 SHA-256 校验文件见 [Releases](https://github.com/Interweave05/reTankTrouble/releases)。
+压缩包内的资源已内置到可执行文件，不需要额外的 `.pck` 文件。上表对应 **v0.1.1**，SHA-256 校验文件和历史版本见 [Releases](https://github.com/Interweave05/reTankTrouble/releases)。
 
 ## 开一局
 
@@ -208,7 +208,7 @@ python -m tank_rl.train --config configs/train_ppo.yaml
 
 [反馈问题](https://github.com/Interweave05/reTankTrouble/issues) · [查看全部版本](https://github.com/Interweave05/reTankTrouble/releases)
 
-[win64]: https://github.com/Interweave05/reTankTrouble/releases/download/v0.1.0/reTankTrouble-v0.1.0-Windows-x64.zip
-[win32]: https://github.com/Interweave05/reTankTrouble/releases/download/v0.1.0/reTankTrouble-v0.1.0-Windows-x86.zip
-[linux64]: https://github.com/Interweave05/reTankTrouble/releases/download/v0.1.0/reTankTrouble-v0.1.0-Linux-x64.tar.gz
-[linux32]: https://github.com/Interweave05/reTankTrouble/releases/download/v0.1.0/reTankTrouble-v0.1.0-Linux-x86.tar.gz
+[win64]: https://github.com/Interweave05/reTankTrouble/releases/download/v0.1.1/reTankTrouble-v0.1.1-Windows-x64.zip
+[win32]: https://github.com/Interweave05/reTankTrouble/releases/download/v0.1.1/reTankTrouble-v0.1.1-Windows-x86.zip
+[linux64]: https://github.com/Interweave05/reTankTrouble/releases/download/v0.1.1/reTankTrouble-v0.1.1-Linux-x64.tar.gz
+[linux32]: https://github.com/Interweave05/reTankTrouble/releases/download/v0.1.1/reTankTrouble-v0.1.1-Linux-x86.tar.gz
