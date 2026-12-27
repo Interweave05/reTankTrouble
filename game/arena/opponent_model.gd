@@ -4,6 +4,7 @@ const Tank := preload("res://tank/tank.gd")
 const Bullet := preload("res://projectile/bullet.gd")
 const SAMPLE := 0.1
 const HISTORY := 40
+const HIT_MARGIN := 13.0
 
 # 前进、停车、倒退、左转、右转。只从已经发生的运动更新频率。
 var _history: Array[int] = []
@@ -95,9 +96,26 @@ func chance(origin: Vector2, heading: Vector2) -> float:
 	var probability := 0.0
 	for index in range(points.size()):
 		var offset := points[index] - origin
-		if offset.dot(heading) > 0.0 and absf(offset.cross(heading)) < 13.0:
+		if offset.dot(heading) > 0.0 and absf(offset.cross(heading)) < HIT_MARGIN:
 			probability += weights[index]
 	return probability
+
+
+# 余弹紧张时，对手即使立即倒车或转弯，弹道还能覆盖多少车身。
+func close_shot_chance(origin: Vector2, heading: Vector2, muzzle: float) -> float:
+	var offset := _enemy.global_position - origin
+	var along := offset.dot(heading)
+	if along <= 0.0:
+		return 0.0
+	var facing := _enemy.global_transform.x
+	var retreat := _enemy.max_speed * absf(facing.dot(heading))
+	# 车体半宽 12 加弹半径 3，在横向偏离 13 时，约提前 8 像素接触。
+	var flight := maxf(0.0, along - muzzle - 8.0) / maxf(1.0, Bullet.SPEED - retreat)
+	flight += 1.0 / Engine.physics_ticks_per_second
+	# 横向分量最多以转速线性增长，积分得到飞行期间可横移的距离。
+	var lateral := minf(1.0, absf(facing.cross(heading)) + 0.5 * _enemy.max_turn_speed * flight)
+	var error := absf(offset.cross(heading)) + _enemy.max_speed * flight * lateral
+	return clampf(1.0 - (error - HIT_MARGIN) / 12.0, 0.0, 1.0)
 
 
 # 除了命中率，比较新弹道能额外封住多少可达出口，重叠火力只计一次。

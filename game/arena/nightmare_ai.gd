@@ -3,6 +3,7 @@ extends "res://arena/tank_ai.gd"
 const Danger := preload("res://arena/nightmare_danger.gd")
 const Model := preload("res://arena/opponent_model.gd")
 const BANK_RANGE := 680.0
+const CLOSE_GAP := 45.0
 const Search := preload("res://arena/nightmare_search.gd")
 const RoundRules := preload("res://arena/round_rules.gd")
 
@@ -64,6 +65,8 @@ var _burst_limit := 1
 var _drive_age := 0.0
 var _imminent := false
 var _following_route := false
+var _closing := false
+var _shot_aim := Vector2.ZERO
 var _stalemate_time := 0.0
 var _breakout_left := 0.0
 
@@ -228,11 +231,17 @@ func _fire() -> void:
 	_requested = _ready
 
 
+func _needs_clean_hit() -> bool:
+	return _ammo > 0 and _ammo <= _target.health
+
+
 func _combat_throttle(error: float) -> float:
 	if absf(error) > 0.55:
 		return 0.0
 	var origin := _tank.global_position
 	var gap := origin.distance_to(_target.global_position)
+	if _ready and _needs_clean_hit():
+		return _clear_throttle(1.0) if gap > CLOSE_GAP else 0.0
 	var enemy_can_shoot := _rules.ammo_remaining(_target) != 0 and _rules.free_projectile_slots(_target) != 0
 	var retreat := _ammo == 0 or _free_slots == 0 or _shot_wait > 0.6 * _tank.fire_interval
 	var throttle := 0.0
@@ -249,6 +258,8 @@ func _avoid_shots(_delta: float, _tanks: Array) -> bool:
 
 
 func _aim_offset() -> Vector2:
+	if _needs_clean_hit():
+		return _target.global_position - _tank.global_position
 	if _models.has(_target):
 		var model := _models[_target]
 		model.predict(_tank.global_position, _muzzle_distance)
@@ -298,7 +309,6 @@ func _decide(tanks: Array, suggested: Vector2, nearby_shot: bool) -> void:
 	_last_origin = origin
 	_last_heading = _tank.global_rotation
 	_last_target_position = _target.global_position
-	_model.predict(origin, _muzzle_distance)
 	_visible = _has_clear_shot(_target.global_position)
 	_risk_weight = clampf(1.0 + 0.23 * (_target.health - _tank.health), 0.65, 1.6)
 	if _tank.health == 1:
@@ -317,7 +327,14 @@ func _decide(tanks: Array, suggested: Vector2, nearby_shot: bool) -> void:
 	_following_route = _ammo != 0 and _waypoint < _path.size() and _goal == _path[_waypoint] \
 			and _bank_heading == Vector2.ZERO and not _imminent and not nearby_shot
 	var heading := _tank.global_transform.x
-	_chance = _model.chance(origin, heading) if _visible else 0.0
+	_chance = 0.0
+	if _visible and _needs_clean_hit():
+		_shot_aim = _target.global_position
+		_chance = _model.close_shot_chance(origin, heading, _muzzle_distance)
+	elif _visible:
+		_model.predict(origin, _muzzle_distance)
+		_shot_aim = _model.aim
+		_chance = _model.chance(origin, heading)
 	_denial = 0.0
 	if _visible and _ready and (_ammo < 0 or _ammo > _target.health + 1):
 		var allied_shots := []
@@ -377,12 +394,16 @@ func _update_tactics(origin: Vector2, nearby_shot: bool) -> void:
 	_shot_cost = minf(_shot_cost, 35.0 * float(weights.attack))
 
 	var away := _target.global_position.direction_to(origin)
+	_closing = _ready and _visible and _needs_clean_hit() and _flank_left <= 0.0
 	if _ammo == 0:
 		_peek = Vector2.INF
 		_withdraw = false
 		_goal = origin
 		if _visible and _enemy_ammo != 0:
 			_goal = _cover if _cover != Vector2.INF else origin + away * 100.0
+		return
+	if _closing:
+		_goal = _target.global_position + away * CLOSE_GAP
 		return
 	if _breakout_left > 0.0 and not nearby_shot:
 		if _flank_left <= 0.0 and _visible:
@@ -449,7 +470,7 @@ func _score_plan(sequence: PackedVector2Array, suggested: Vector2) -> Vector2:
 				return Vector2(-INF, 0.0)
 			score -= 18.0 if _drive_age < 0.13 else 3.0
 			if first.x * _control.x < 0.0:
-				score -= 6.0
+				score -= 18.0 if _closing else 6.0
 		if first.y * _control.y < 0.0:
 			score -= 2.5
 	if _following_route:
@@ -459,7 +480,7 @@ func _score_plan(sequence: PackedVector2Array, suggested: Vector2) -> Vector2:
 	var next_followup := _tank.fire_interval
 	var followups := 0
 	var reward := (108.0 if _target.health == 1 else 65.0) * float(weights.attack)
-	var aim := _model.aim if _visible else _goal
+	var aim := _shot_aim if _visible else _goal
 	if _ammo == 0 or (_flank_left > 0.0 and not _requested):
 		aim = _goal
 	if not _visible and _bank_heading != Vector2.ZERO:
@@ -494,7 +515,9 @@ func _score_plan(sequence: PackedVector2Array, suggested: Vector2) -> Vector2:
 		if index == 3 or index == Danger.STEPS - 1:
 			var gain := _tank.global_position.distance_to(_goal) - pose.origin.distance_to(_goal)
 			var progress_weight := 1.2 if _peek != Vector2.INF else 0.32
-			if _following_route:
+			if _closing:
+				progress_weight = 0.65
+			elif _following_route:
 				progress_weight = 0.95 if index == 3 else 0.18
 			score += float(weights.progress) * gain * progress_weight
 			for friend in _friends:
@@ -516,20 +539,17 @@ func _score_plan(sequence: PackedVector2Array, suggested: Vector2) -> Vector2:
 		var threshold := lerpf(0.64, 0.43, _pressure)
 		if _target.health == 1:
 			threshold -= 0.08
-		if _ammo > 0 and _ammo <= _target.health and chance < threshold:
+		if _needs_clean_hit() and chance < threshold:
 			now = -INF
 	return Vector2(score + maxf(now, future_shot), 1.0 if now > future_shot else 0.0)
 
 
 # 360° 粗扫；反射一次后角度误差符号翻转，两次后恢复。
 func _try_bank_shot() -> bool:
-	if _ammo == 0 or _free_slots == 0 or _breakout_left > 0.0:
+	if _ammo == 0 or _free_slots == 0 or _breakout_left > 0.0 or _needs_clean_hit():
+		_bank_heading = Vector2.ZERO
 		return false
 	var max_bounces := mini(2, GameSession.match_rules.bounces)
-	if _ammo == 1 and _target.health > 1:
-		max_bounces = 1
-		if _bank_count > max_bounces:
-			_bank_heading = Vector2.ZERO
 	if _bank_target == null and _scan_left > 0.0:
 		return false
 	if _bank_target != _target or _scan_left <= 0.0:
