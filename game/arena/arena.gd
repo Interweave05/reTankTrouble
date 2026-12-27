@@ -34,6 +34,8 @@ var _next_round_votes := PackedInt32Array([0, 0, 0, 0])
 var _guest: GuestPresentation
 var _remote_drives: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 var _remote_drive_timeout := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var _shot_serial := 0
+var _aim_history: Array[Array] = [[], [], [], []]
 var _fire_sequences := PackedInt64Array([0, 0, 0, 0])
 var _remote_fire := PackedInt32Array([0, 0, 0, 0])
 var _remote_sequences := PackedInt64Array([0, 0, 0, 0])
@@ -606,8 +608,12 @@ func _step_online(delta: float) -> void:
 					_remote_drive_timeout[team] = maxf(0.0, _remote_drive_timeout[team] - delta)
 					var drive := _remote_drives[team] if _remote_drive_timeout[team] > 0.0 else Vector2.ZERO
 					tank.set_drive(drive.x, drive.y)
+					var history := _aim_history[team]
+					history.append([_remote_sequences[team], tank.global_rotation])
+					if history.size() > ceili(Engine.physics_ticks_per_second * 0.15):
+						history.pop_front()
 					if _remote_fire[team] == 1:
-						_rules.try_fire(tank)
+						_rules.try_fire(tank, _shot_angle(team))
 						_remote_fire[team] = 0
 			# 子节点的坦克和弹丸完成本帧运动后，再确认本帧输入。
 			_publish_snapshot.call_deferred()
@@ -702,6 +708,18 @@ func receive_remote_drive(slot: int, sequence: int, drive: Vector2) -> void:
 	_remote_drive_timeout[slot] = GuestPresentation.DRIVE_TIMEOUT
 
 
+# 可靠消息晚到时用首个覆盖该序号的主机帧，位置和碰撞始终按当前帧处理。
+func _shot_angle(slot: int) -> float:
+	var sequence := _fire_sequences[slot]
+	var history := _aim_history[slot]
+	if sequence == _remote_sequences[slot] or sequence < history[0][0]:
+		return _team_tanks[slot].global_rotation
+	for entry: Array in history:
+		if entry[0] >= sequence:
+			return entry[1]
+	return _team_tanks[slot].global_rotation
+
+
 func receive_remote_fire(slot: int, sequence: int) -> void:
 	if _round_finished or not GameSession.all_players_ready() or slot < 0 or slot >= MAX_SLOTS:
 		return
@@ -720,7 +738,8 @@ func record_tank_shot(tank: Node, bullet: Bullet) -> void:
 	GameSession.add_match_stat(team, 1, 1.0)
 	_combat_audio.play_fire(tank.global_position, team)
 	if GameSession.is_online() and multiplayer.is_server():
-		bullet.spawn_tick = _round_tick + 1
+		_shot_serial += 1
+		bullet.network_id = _shot_serial
 		bullet.shooter_slot = team
 		_publish_fire.call_deferred(team, bullet)
 
@@ -798,14 +817,15 @@ func _publish_snapshot() -> void:
 	if guests.is_empty():
 		return
 	var tanks := _tank_snapshot()
-	var shots := {}
+	# 每弹两整数：编号及低位的席位/反弹数，随后是 1/16 像素坐标和折点。
+	var shots := PackedInt32Array()
 	for projectile: Bullet in get_tree().get_nodes_in_group("projectiles"):
-		if not projectile.is_queued_for_deletion():
-			var state := PackedVector2Array([projectile.position, projectile.velocity,
-				Vector2(projectile.shooter_slot, projectile.spawn_tick),
-				Vector2(projectile.get_remaining_life(), projectile.get_bounces_left())])
-			state.append_array(projectile.bounce_points)
-			shots[projectile.get_instance_id()] = state
+		if projectile.is_queued_for_deletion():
+			continue
+		shots.append((projectile.network_id << 5) | (projectile.shooter_slot << 3) | projectile.bounce_points.size())
+		shots.append(GuestPresentation.pack_point(projectile.position))
+		for point in projectile.bounce_points:
+			shots.append(GuestPresentation.pack_point(point))
 	var ammo := _rules.ammo if GameSession.match_rules.ammo > 0 else PackedInt32Array()
 	for peer_id in guests:
 		var slot := GameSession.peer_to_slot[peer_id]
@@ -813,7 +833,7 @@ func _publish_snapshot() -> void:
 	GameSession.flush_gameplay()
 
 
-func apply_snapshot(tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: Dictionary, ammo: PackedInt32Array) -> void:
+func apply_snapshot(tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: PackedInt32Array, ammo: PackedInt32Array) -> void:
 	if _guest != null and not _round_finished and tick > _round_tick:
 		if ammo.size() == MAX_SLOTS and ammo != _rules.ammo:
 			_rules.ammo = ammo

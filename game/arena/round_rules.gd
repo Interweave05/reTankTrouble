@@ -48,14 +48,14 @@ func can_fire(slot: int) -> bool:
 	return _ready_to_fire(slot) and (_settings.ammo == 0 or ammo[slot] > 0)
 
 
-func try_fire(tank: Tank) -> bool:
+func try_fire(tank: Tank, angle := INF) -> bool:
 	var slot := _team_tanks.find(tank)
 	if not _ready_to_fire(slot):
 		return false
 	if _settings.ammo > 0 and ammo[slot] <= 0:
 		blocked_fire_attempts[slot] += 1
 		return false
-	if not tank.try_fire(_training):
+	if not tank.try_fire(_training, angle):
 		return false
 	if _settings.ammo > 0:
 		ammo[slot] -= 1

@@ -3,7 +3,7 @@ extends Node
 signal status_changed(message: String)
 signal lobby_changed
 
-const PROTOCOL_VERSION := 3
+const PROTOCOL_VERSION := 4
 const PORT := 27042
 const MAX_SLOTS := 4
 const MAX_REMOTE_PEERS := MAX_SLOTS - 1
@@ -807,7 +807,7 @@ func show_shot_sound(round_id: int, slot: int, instant_hit: Vector2) -> void:
 
 @rpc("authority", "call_remote", "unreliable")
 func show_snapshot(
-	round_id: int, tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: Dictionary, ammo: PackedInt32Array,
+	round_id: int, tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: PackedInt32Array, ammo: PackedInt32Array,
 ) -> void:
 	if round_id == epoch and is_instance_valid(arena):
 		arena.apply_snapshot(tick, acknowledged, tanks, shots, ammo)

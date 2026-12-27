@@ -122,7 +122,7 @@ func get_agent_motion_profile() -> Dictionary:
 	}
 
 
-func try_fire(simulate_manually := false) -> bool:
+func try_fire(simulate_manually := false, angle := INF) -> bool:
 	if health == 0 or _fire_cooldown > 0.0:
 		return false
 
@@ -133,7 +133,12 @@ func try_fire(simulate_manually := false) -> bool:
 		bullet.set_physics_process(false)
 	if get_parent().has_method("record_tank_shot"):
 		get_parent().record_tank_shot(self, bullet)
-	bullet.launch(self, _muzzle.global_position, global_transform.x)
+	var direction := global_transform.x
+	var muzzle := _muzzle.global_position
+	if is_finite(angle):
+		direction = Vector2.from_angle(angle)
+		muzzle = global_position + (muzzle - global_position).rotated(angle - global_rotation)
+	bullet.launch(self, muzzle, direction)
 	return true
 
 

@@ -89,7 +89,7 @@ func _below_active_limit(slot: int) -> bool:
 		return true
 	var shots: Dictionary = _snapshot_history.back()["shots"]
 	for shot: PackedVector2Array in shots.values():
-		if int(shot[2].x) == slot:
+		if int(shot[1].x) == slot:
 			limit -= 1
 	return limit > 0
 
@@ -123,7 +123,32 @@ func _track_arrival(tick: int) -> void:
 				ping, _jitter * 1000.0 / hz, _buffer_ticks, _missing_ticks, _unconfirmed.size()]
 
 
-func apply_snapshot(tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: Dictionary) -> void:
+static func pack_point(point: Vector2) -> int:
+	return (roundi(point.x * 16) << 16) | (roundi(point.y * 16) & 0xffff)
+
+
+static func _unpack_point(value: int) -> Vector2:
+	return Vector2(value >> 16, ((value & 0xffff) ^ 0x8000) - 0x8000) / 16.0
+
+
+static func decode_shots(data: PackedInt32Array) -> Dictionary:
+	var shots := {}
+	var cursor := 0
+	while cursor < data.size():
+		var header := data[cursor]
+		var count := header & 7
+		if cursor + 1 + count >= data.size():
+			return {}
+		var shot := PackedVector2Array([_unpack_point(data[cursor + 1]), Vector2((header >> 3) & 3, 0)])
+		cursor += 2
+		for i in range(count):
+			shot.append(_unpack_point(data[cursor + i]))
+		cursor += count
+		shots[header >> 5] = shot
+	return shots
+
+
+func apply_snapshot(tick: int, acknowledged: int, tanks: PackedFloat32Array, shots: PackedInt32Array) -> void:
 	if _round_finished or tick <= _latest_tick or tanks.size() != _team_tanks.size() * 4:
 		return
 	_track_arrival(tick)
@@ -136,7 +161,7 @@ func apply_snapshot(tick: int, acknowledged: int, tanks: PackedFloat32Array, sho
 	_snapshot_history.append({
 		"tick": tick,
 		"tanks": tanks,
-		"shots": shots,
+		"shots": decode_shots(shots),
 	})
 	if _snapshot_history.size() > SNAPSHOT_HISTORY_LIMIT:
 		_snapshot_history.pop_front()
@@ -190,7 +215,7 @@ func _update_remote_presentation() -> void:
 
 
 func _interpolate_shot(start: PackedVector2Array, finish: PackedVector2Array, blend: float) -> Vector2:
-	# 前四项为位置、速度、来源和寿命；后续是累计反弹点，只播放区间内新增的折线。
+	# 前两项为位置和射手席位；后续是累计反弹点，只播放区间内新增的折线。
 	if finish.size() <= start.size():
 		return start[0].lerp(finish[0], blend)
 	var path := finish.slice(start.size())

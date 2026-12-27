@@ -10,7 +10,7 @@ var _bounces_left: int = MatchSettings.DEFAULTS.bounces
 var _has_bounced := false
 var _shooter: PhysicsBody2D
 var bounce_points := PackedVector2Array()
-var spawn_tick := 0
+var network_id := 0
 var shooter_slot := -1
 
 
