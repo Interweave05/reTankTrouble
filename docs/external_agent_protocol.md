@@ -1,15 +1,55 @@
-# 外部 AI WebSocket 协议
+# 外部 AI · 用画面控制坦克
 
-《坦克动动荡》通过本机 WebSocket 服务向独立 Agent 提供游戏画面、静态地图和己方状态。Agent 通过同一连接提交底盘油门、转向和开火请求。服务端仍然是唯一的权威模拟端。
+[← 项目首页](../README.md) · [最小示例](#最小示例) · [控制命令](#控制命令) · [观测消息](#观测消息) · [错误消息](#错误消息)
+
+想让 OpenCV 找出墙角的红车，再试着打出一发反弹弹？游戏会给你**迷宫画面、静态地图和自己的状态**。敌人的位置和速度需要从画面中估计。需要全部坦克和弹丸的真实状态时，请使用[本地训练接口](rl_training_protocol.md)。
+
+| 连接 | 观测 | 发送控制 | 失联停车 |
+| --- | --- | --- | --- |
+| `ws://127.0.0.1:27044` | 状态 15 Hz，默认画面 5 Hz | 建议 30 Hz，上限 60 Hz | 500 ms |
 
 ## 启用步骤
 
 1. 在本地游戏或远程联机房间中，将至少一个角色的类型设为「外部 AI」。
 2. 开始对局。默认监听地址为 `ws://127.0.0.1:27044`。
 3. 运行 Agent，先发送 `hello`，再认领一个可用席位。
-4. 服务端每 15 Hz 发送一次观测，默认每 5 Hz 附带一张 PNG 游戏画面。
 
-远程联机时，只有房主可以托管外部 Agent。加入者本地不会开放可控制的席位。
+**席位按车色编号**，绿车 `0`、红车 `1`、黄车 `2`、蓝车 `3`。组队后同一队可以有多辆车，请按 `available_slots` 选车。远程联机时由房主运行服务，Agent 默认连接房主本机。
+
+## 最小示例
+
+在运行游戏的电脑上执行 `python -m pip install "websockets>=12"`。开始对局后运行下面的 Python 代码。它会认领第一辆可用的车，读取一次自身状态，发送停车指令，然后断开并释放席位。
+
+```python
+import json
+
+from websockets.sync.client import connect
+
+
+def receive(ws, expected):
+    while True:
+        message = json.loads(ws.recv(timeout=5))
+        if message["type"] in ("error", "match_end"):
+            raise RuntimeError(message)
+        if message["type"] == expected:
+            return message
+
+
+with connect("ws://127.0.0.1:27044", max_size=8 * 1024 * 1024) as ws:
+    ws.send(json.dumps({"type": "hello", "protocol": 1}))
+    slots = receive(ws, "hello_ack")["available_slots"]
+    if not slots:
+        raise RuntimeError("请在房间中设置一个空闲的外部 AI 席位")
+    ws.send(json.dumps({"type": "claim", "slot": slots[0]}))
+    claim = receive(ws, "claim_ack")
+    print(receive(ws, "observation")["self"])
+    ws.send(json.dumps({
+        "type": "control", "match_id": claim["match_id"], "seq": 1,
+        "throttle": 0.0, "steering": 0.0, "fire": False,
+    }))
+```
+
+持续控制时，保持连接，循环读取 `observation` 并递增 `seq`。只在收到 `frame` 时解码图片，这样两帧画面之间也能按最新车身状态调整方向。
 
 ## 网络配置
 
@@ -130,7 +170,7 @@ $env:TANK_AGENT_PORT = "27044"
 
 ### 观测设置
 
-默认每 5 Hz 附带画面，可以按 Agent 的处理能力调整：
+默认以 5 Hz 附带画面，可以按 Agent 的处理能力调整：
 
 ```json
 {"type":"set_observation","include_frame":true,"frame_hz":3}
@@ -166,6 +206,8 @@ $env:TANK_AGENT_PORT = "27044"
     "max_health":3,
     "alive":true,
     "fire_cooldown":0.12,
+    "ammo_remaining":-1,
+    "can_fire":false,
     "control":{"throttle":1.0,"steering":-0.25}
   },
   "frame":{
@@ -181,7 +223,18 @@ $env:TANK_AGENT_PORT = "27044"
 
 `phase` 为 `running`、`waiting_for_players`、`paused` 或 `round_finished`。观测不会提供敌方坦克的坐标、速度、血量、控制命令或 AI 内部状态。Agent 若需要敌方目标信息，必须从 PNG 画面自行检测和估计。
 
-PNG 是游戏画面裁剪到迷宫区域后的图像。通常只包含地板、墙体、坦克和弹丸，不包含底部比分栏。若窗口尺寸较小导致画面被裁切，`frame.world_rect` 会给出该图像实际覆盖的 Arena 坐标范围。
+**能否开火**看 `self.can_fire`。`ammo_remaining` 为 `-1` 表示不限弹药，`0` 表示已打光。冷却结束时还要考虑存活状态和对局阶段。
+
+### 把检测框中心换成地图坐标
+
+`frame.data` 是 Base64 编码的 PNG。窗口裁剪或缩放后，用该帧的 `world_rect` 换算检测点 `(u, v)`，原点在左上角，向右和向下为正。
+
+```text
+x = world_rect.x + u × world_rect.width  / frame.width
+y = world_rect.y + v × world_rect.height / frame.height
+```
+
+画面来自游戏窗口，可能包含覆盖在地图上的界面。图像可以复用缓存，`physics_tick` 标记的是状态采样时刻。无界面运行时应允许观测缺少 `frame`。
 
 ## 错误消息
 
@@ -195,6 +248,9 @@ PNG 是游戏画面裁剪到迷宫区域后的图像。通常只包含地板、�
 | `hello_required` | 先发送 `hello` |
 | `match_not_ready` | 等待对局开始或 `available_slots_changed` |
 | `slot_unavailable` | 重新选择 `available_slots` 中的席位 |
+| `already_claimed` | 当前连接已经控制一辆车 |
+| `invalid_claim` | 用整数填写 `slot` |
+| `invalid_observation` | 检查 `include_frame` 和 `frame_hz` 的类型 |
 | `claim_required` | 先认领席位 |
 | `sequence_rejected` | 使用更大的 `seq` |
 | `control_rate_limited` | 降低控制发送频率 |
@@ -208,13 +264,4 @@ PNG 是游戏画面裁剪到迷宫区域后的图像。通常只包含地板、�
 - 同一席位同一时刻只允许一个连接控制。
 - 对局客户端不能发送外部 Agent 控制命令，只有权威端接受并执行。
 
-## 参考客户端
-
-`tools/external_agent/example_client.py` 提供一个最小闭环示例：
-
-```powershell
-python -m pip install websockets
-python tools/external_agent/example_client.py --slot 0 --frame-file agent_frame.png
-```
-
-示例会让坦克周期转向、前进并开火，把收到的第一帧保存为 PNG。实际算法可以替换其中的决策函数。
+[查看 WebSocket 服务端](../game/network/external_agent_server.gd) · [查看观测字段生成逻辑](../game/arena/arena_observations.gd)

@@ -1,17 +1,45 @@
-# 强化学习本地 TCP 接口
+# 强化学习 · 本地 TCP 协议
 
-《坦克动动荡》提供一套独立于外部 AI WebSocket 的本机训练接口。训练程序通过原始 TCP 连接获取完整的结构化游戏状态，并提交坦克油门、转向和开火命令。服务端不计算奖励、终止信号、折扣或训练样本，这些内容全部由外部强化学习程序根据收到的游戏事实自行处理。
+[← 项目首页](../README.md) · [PPO 使用指南](../rl/README.md) · [最小示例](#最小示例) · [完整状态消息](#完整状态消息) · [训练局推进](#训练局推进) · [错误消息](#错误消息)
 
-## 启用步骤
+Godot 负责模拟，客户端拿到**所有坦克、墙体、弹丸和命中事件**，自行计算奖励、终止条件和训练样本。只想在普通对局中用画面控制坦克，请看[外部 AI 协议](external_agent_protocol.md)。
 
-1. 从主菜单右下角进入独立「强化学习」界面，将一个或多个角色设为强化学习，其余角色可以保留为玩家、AI 或空位。
-2. 开始对局。游戏默认监听 `127.0.0.1:27045`，只接受本机连接。
-3. PPO 读取 `available_slots` 和 `training_config.alliances`，选定一支训练队伍。
-4. PPO 使用一条 TCP 连接认领固定步进并发送同队联合动作。原始客户端也可以逐席位认领并发送实时 `control`。
+## 选择控制方式
 
-普通本地对局和远程联机都不会暴露该 TCP 席位。监听器只会在从独立 RL 入口启动且实际包含强化学习席位时创建并启动。RL 界面提供 1× 到 64× 的训练速度上限，`welcome.time_scale` 与 `observation.time_scale` 报告当前设置。实时控制模式按 `state_hz` 定期上报，固定步进模式在动作完成后上报。
+从主菜单右下角进入「强化学习」，至少给一辆车选择「强化学习」，然后启动训练对局。游戏只在这种对局中监听 `127.0.0.1:27045`。连接成功后，服务端先发送 `welcome`。
 
-`welcome.training_config` 会提供本地 RL 对局的并行局数、四个角色的控制模式、队伍、血量、地图设置、训练倍率和每车每局的备弹数 `ammo_per_tank`。Python PPO 训练入口根据当前对局设置启动额外的 headless Godot 对局，并通过独立端口连接。并行总数可在游戏界面选择 1、2、4、8 或 16，第一局仍由当前游戏窗口显示。后台副本中的玩家控制席位会由内置 AI 接替。直接使用本 TCP 协议的其他客户端可以忽略 `training_config`。
+| | 固定步进 · PPO 默认 | 实时控制 |
+| --- | --- | --- |
+| 认领 | `claim` 带 `fixed_step: true`，独占对局 | 每条连接认领一辆车，最多 4 条连接 |
+| 动作 | 一条 `step` 可控制多辆同队车 | 每辆车单独发送 `control`，上限 240 Hz |
+| 等待期间 | 仿真冻结，收到动作才推进 | 仿真继续，500 ms 无新控制则停车 |
+| 读取状态 | 按 `step_seq` 配对，通常每步 4 个物理 tick | 默认 60 Hz，最高 120 Hz |
+
+游戏可选择 **1、2、4、8 或 16 局并行**，训练速度上限可选 1× 到 64×。PPO 读取 `welcome.training_config`，保留窗口中的第一局，并在独立端口启动其余无界面对局。后台副本由内置 AI 接管玩家席位。自写客户端若只接入当前窗口，连接一个端口即可。
+
+## 最小示例
+
+在 `rl/` 目录下使用已安装训练依赖的 Python 环境运行。选一个还没有训练程序接入的房间，观察一次停车动作前后的物理帧号。
+
+```python
+from tank_rl.client import RLClient
+
+client = RLClient()
+try:
+    client.wait_for_training_match(timeout=10)
+    if not client.available_slots:
+        raise RuntimeError("没有可用的强化学习席位")
+    slot = client.available_slots[0]
+    client.claim(slot, fixed_step=True)
+    before = client.wait_observation(match_id=client.match_id)
+    if before["phase"] == "running":
+        after = client.advance_step({slot: (0.0, 0.0, False)}, timeout=8)
+        print(before["physics_tick"], after["physics_tick"], after["phase"])
+finally:
+    client.close()
+```
+
+[RLClient](../rl/tank_rl/client.py) 已封装消息分帧、席位认领和动作确认。实现其他语言的客户端时，按下方格式收发消息。
 
 ## 传输格式
 
@@ -20,7 +48,7 @@
 1. 4 字节无符号大端整数，表示 JSON 正文字节数。
 2. UTF-8 编码的 JSON 对象正文。
 
-单条客户端消息最大 64 KiB。服务端状态包含完整比赛信息，正文通常大于 64 KiB 上限，但该上限只限制客户端发往服务端的消息。端口可以通过启动游戏前设置 `TANK_RL_PORT` 环境变量修改，监听地址固定为回环地址。
+协议版本为 `1`。先读满 4 字节，再按长度读满正文。一次 TCP 读取可能只收到半条消息，也可能包含多条。**64 KiB 上限只适用于客户端发送的单条正文**，带图像的返回包可能更大。启动前可通过 `TANK_RL_PORT` 改端口，监听地址固定为本机回环地址。
 
 ## 连接与席位
 
@@ -33,6 +61,19 @@
   "encoding": "length_prefixed_utf8_json",
   "frame_prefix_bytes": 4,
   "fixed_step_ticks": 4,
+  "restart_round": true,
+  "applied_controls": true,
+  "training_config": {
+    "parallel_games": 4,
+    "health": 3,
+    "random_maze": true,
+    "map_density": 1,
+    "team_damage": true,
+    "ammo_per_tank": 10,
+    "controls": [7, 1, 7, 0],
+    "alliances": [0, 1, 0, 3],
+    "time_scale": 8.0
+  },
   "available_slots": [0, 2],
   "match_id": "1764211200-123456789-42",
   "state_hz": 60.0,
@@ -70,7 +111,7 @@
   "type": "claim_ack",
   "protocol": 1,
   "slot": 0,
-  "team": 1,
+  "team": 0,
   "match_id": "1764211200-123456789-42",
   "state_hz": 60.0,
   "include_frame": true,
@@ -88,13 +129,10 @@
 
 ### 自动发现多个席位
 
-服务端不要求训练程序预先知道哪个角色是 RL。先建立一条发现连接，从 `welcome.available_slots` 读取未认领的 RL 席位，再为每个席位建立一条连接并分别发送 `claim`。例如房间中红、黄、蓝为 RL 时，可能得到：
+用 `available_slots` 找到可认领的车，再按 `training_config.alliances[slot]` 分队。上例中绿车 `0` 和黄车 `2` 同属 A 队，红车 `1` 是内置 AI，蓝车 `3` 为空位。
 
-```json
-{"available_slots": [1, 2, 3]}
-```
-
-固定步进由一条连接独占对局。实时控制客户端可以各自认领一个席位。玩家和内置 AI 席位由游戏控制。
+- **固定步进**只需在收到 `welcome` 的连接上认领绿车。把 `"0"` 和 `"2"` 一起放进 `actions`，就能同步控制两辆车。
+- **实时控制**需要分别建立两条连接，各自等待 `welcome` 并认领一个可用席位。
 
 ### 固定步进
 
@@ -179,7 +217,10 @@
 
 ## 完整状态消息
 
-每条状态都包含当前时刻的完整游戏事实。示例经过省略，实际消息还会包含全部墙段、坦克、弹丸、比分、统计和近期命中事件：
+先读 `phase` 和 `physics_tick`，再按 `self_slot` 索引 `tanks`。`match.combat_events` 用于追踪谁打中了谁。下方示例节选自状态结构，省略了部分数组元素。
+
+<details>
+<summary>展开 observation 示例 · 对局、地图、坦克、弹丸和画面</summary>
 
 ```json
 {
@@ -206,7 +247,7 @@
     "self_damage": true,
     "projectile_count": 4,
     "ammo_per_tank": 10,
-    "active_slots": [0, 1],
+    "active_slots": [0, 1, 2],
     "living_alliances": [0, 1],
     "waiting_for_players": false,
     "controls_blocked": false,
@@ -226,11 +267,14 @@
         "slot": 0,
         "values": {
           "movement_distance": 1820.5,
-          "shots_fired": 12.0,
+          "shots_fired": 4.0,
           "hits": 3.0,
           "damage_dealt": 3.0,
           "wall_bounces": 5.0,
-          "blocked_fire_attempts": 2.0,
+          "blocked_fire_attempts": 0.0,
+          "wall_contacts": 2,
+          "wall_blocked_seconds": 0.1,
+          "unresolved_shots": 0,
           "wall_blocked_distance": 12.5
         }
       }
@@ -338,6 +382,10 @@
 }
 ```
 
+</details>
+
+### 弹药与结算
+
 强化学习对局中，`match.ammo_per_tank` 是每辆参赛坦克每局的初始备弹数，固定为 `10`。`tanks[].ammo_remaining` 是该车的剩余备弹，成功开火消耗 1 发，下一局补满。`match.projectile_count` 报告当前在场弹丸总数。`tanks[].can_fire` 同时考虑对局阶段、席位是否参赛、存活状态、开火冷却和剩余备弹。坦克存活且冷却结束时，因备弹耗尽被拒绝的开火请求会递增该席位的 `match.statistics[].values.blocked_fire_attempts`。该计数每局清零，训练程序按同一训练局内的计数增量计算奖励。所有存活坦克耗尽备弹，且最后一枚弹丸消失后，仍有多支队伍存活则判为平局。
 
 `phase` 为 `running`、`waiting_for_players`、`paused` 或 `round_finished`。`match.active_slots` 列出本局实际参赛席位，`waiting_for_players` 表示联机加载阶段，`controls_blocked` 表示帮助或退出确认框正在冻结输入，`round_countdown_remaining` 是本局结束后自动进入下一局的剩余秒数。`series_finished` 只表示最后一局已经结束，不包含训练语义。`tanks` 固定包含四个席位，未参赛席位通过 `active: false` 表示。弹丸坐标与速度位于同一 Arena 像素坐标系，速度单位为像素/秒，角度单位为弧度，`+y` 向下。
@@ -345,6 +393,8 @@
 `match.statistics[].values.wall_blocked_distance` 是每辆坦克本局被墙体阻挡的累计移动距离，单位为像素，下一局清零。
 
 `match.statistics[].values.wall_blocked_seconds` 是本局移动被墙阻挡的累计仿真秒数。每个存在被阻挡位移的物理步都累计该步时长，持续顶墙会连续增加，下一局清零。`wall_contacts` 记录开始受阻的次数。训练端同时记录持续时间、受阻时间比例和被阻挡距离。
+
+### 状态速查
 
 | 顶层字段 | 内容 |
 | --- | --- |
@@ -363,6 +413,8 @@
 状态只描述游戏当前事实。协议没有 `reward`、`done`、`truncated` 或其他训练语义字段。训练项目可以在收到 `phase == "round_finished"` 后发送 `next_round`，让游戏进入下一局。
 
 `welcome.training_round` 与 `match.training_round` 是本次 RL 会话中已开始的训练局序号，从 1 开始递增。`welcome.target_rounds` 与 `match.target_rounds` 是训练程序上传的目标局数，0 表示尚未设置。这些字段仅作为协议元数据，游戏 HUD 不显示训练局数或比分栏，PPO 训练进度由 Python 训练程序输出。
+
+### 可选的局数目标
 
 兼容客户端可以在认领席位后发送目标局数。该值不影响训练进度或停止条件，PPO 训练步数与进度由训练程序管理。
 
@@ -411,7 +463,7 @@
 }
 ```
 
-席位绑定会被清除，但 TCP 连接保留。训练程序可以等待新的 `available_slots_changed`，再使用新 `match_id` 重新认领。
+换局时清除席位绑定。连接仍在时，等待新 `match_id` 和可用席位，再次发送 `claim`。退出训练返回菜单时服务会关闭，下一次启动训练需重新连接。
 
 ## 错误消息
 
@@ -435,13 +487,13 @@
 | `invalid_observation` | 状态或画面设置无效 |
 | `round_not_finished` | 本局尚未结束，不能请求下一局 |
 | `round_not_resettable` | 退出确认、帮助界面或换局期间暂时无法重开 |
+| `invalid_claim` | `fixed_step` 必须为布尔值 |
+| `match_in_use` | 固定步进需要独占对局，检查已有控制连接 |
+| `invalid_step` | 检查递增序号、动作类型、所属队伍和已认领席位 |
+| `step_pending` | 等待上一条 `step` 对应的观测 |
+| `step_required` | 固定步进模式下使用 `step` |
+| `step_unavailable` | 检查当前阶段是否允许推进 |
+| `invalid_seed` / `invalid_training_target` | 种子与目标局数均须为 `0..2147483647` 的整数 |
+| `training_not_ready` | 请先从强化学习入口启动对局 |
 
-## 参考客户端
-
-完整的训练、评估和自动启动 Godot 的项目位于 `rl/`。`tools/rl_training/example_client.py` 仍提供零第三方依赖的原始 TCP 示例：
-
-```powershell
-python tools/rl_training/example_client.py --slot 0 --no-frame
-```
-
-示例会认领席位、持续接收完整状态，并以 30 Hz 提交简单控制。把示例中的策略替换为训练程序即可接入自己的强化学习循环。
+[服务端实现](../game/network/rl_training_server.gd) · [多车环境](../rl/tank_rl/multi_env.py) · [奖励与行为诊断](rl_training_analysis.md)
