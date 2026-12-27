@@ -341,7 +341,9 @@ func _choose_random_spawns(routes: AStar2D, available: Array[int], rng: RandomNu
 		if rng.randi() % 2 == 1:
 			order.reverse()
 		pool = pool.filter(func(id: int) -> bool: return id % Maze.GRID_SIZE.x < (Maze.GRID_SIZE.x >> 1))
-	var walls := _maze.all_wall_points()
+	var center := routes.get_closest_point(_maze.to_global(_maze.size * 0.5))
+	var center_cost := {}
+	var pair_cost := {}
 	var best: Array[int] = []
 	var best_score := -INF
 	var diagonal := _maze.size.length()
@@ -362,12 +364,25 @@ func _choose_random_spawns(routes: AStar2D, available: Array[int], rng: RandomNu
 				ids[order[i + picks]] = _mirror_cell(id)
 			else:
 				ids[i] = id
+		if attempt == 0 and _maze.safe_starts.size() == 4:
+			for i in range(ids.size()):
+				if mirrored:
+					ids[order[i]] = _maze.safe_starts[(i % picks) * 2 + i / picks]
+				else:
+					ids[i] = _maze.safe_starts[i]
 		var gap := diagonal
 		var exposed := 0
+		var closest := PackedInt32Array([1000, 1000, 1000, 1000])
+		var min_center := 1000
+		var max_center := 0
 		var ally_spread := 0.0
 		var min_exits := 4
 		var max_exits := 0
 		for i in range(ids.size()):
+			if not center_cost.has(ids[i]):
+				center_cost[ids[i]] = routes.get_id_path(ids[i], center).size()
+			min_center = mini(min_center, center_cost[ids[i]])
+			max_center = maxi(max_center, center_cost[ids[i]])
 			var exits := routes.get_point_connections(ids[i]).size()
 			min_exits = mini(min_exits, exits)
 			max_exits = maxi(max_exits, exits)
@@ -378,22 +393,26 @@ func _choose_random_spawns(routes: AStar2D, available: Array[int], rng: RandomNu
 					ally_spread = maxf(ally_spread, point.distance_to(other))
 					continue
 				gap = minf(gap, point.distance_to(other))
-				if not _wall_between(point, other, walls):
+				var key := Vector2i(mini(ids[i], ids[j]), maxi(ids[i], ids[j]))
+				if not pair_cost.has(key):
+					pair_cost[key] = routes.get_id_path(key.x, key.y).size()
+				closest[i] = mini(closest[i], pair_cost[key])
+				closest[j] = mini(closest[j], pair_cost[key])
+				if not _maze.separated(point, other):
 					exposed += 1
+		if exposed > 0 and not _maze.safe_starts.is_empty():
+			continue
+		closest.resize(ids.size())
+		var distances := Array(closest)
 		var score := gap - exposed * diagonal - ally_spread * 0.35 - (max_exits - min_exits) * 45.0
+		score -= (max_center - min_center) * 30.0
+		score -= (int(distances.max()) - int(distances.min())) * 60.0
 		if gap < PREFERRED_SPAWN_GAP:
 			score -= (MAX_SLOTS * (MAX_SLOTS - 1) * 0.5 + 1.0) * diagonal
 		if score > best_score:
 			best = ids
 			best_score = score
 	return best
-
-
-func _wall_between(a: Vector2, b: Vector2, walls: PackedVector2Array) -> bool:
-	for index in range(0, walls.size(), 2):
-		if Geometry2D.segment_intersects_segment(a, b, walls[index], walls[index + 1]) != null:
-			return true
-	return false
 
 
 func _place_classic_spawns(routes: AStar2D, rng: RandomNumberGenerator) -> void:

@@ -34,7 +34,74 @@ const WALL_COUNT_RANGES := [Vector2i(10, 16), Vector2i(20, 26), Vector2i(32, 38)
 var _drive_clearance: Array[Rect2] = []
 
 
+var safe_starts: Array[int] = []
+
+
 func randomize_layout(layout_seed: int, density: int = 1, prefer_loops := true, symmetric := false) -> void:
+	safe_starts.clear()
+	for attempt in range(8 if prefer_loops else 1):
+		_generate(layout_seed + attempt * 104729, density, prefer_loops, symmetric)
+		if not prefer_loops or _find_safe_starts(symmetric):
+			return
+	# 重试耗尽时使用各密度均有安全出生组合的固定种子。
+	_generate(789, density, true, symmetric)
+	_find_safe_starts(symmetric)
+
+
+func _cell_center(id: int) -> Vector2:
+	return (Vector2(id % GRID_SIZE.x, id / GRID_SIZE.x) + Vector2.ONE * 0.5) * size / Vector2(GRID_SIZE)
+
+
+func separated(a: Vector2, b: Vector2) -> bool:
+	for i in range(0, wall_points.size(), 2):
+		if Geometry2D.segment_intersects_segment(a, b, wall_points[i], wall_points[i + 1]) != null:
+			return true
+	return false
+
+
+# 预先寻找四个互相隔墙、各有至少两个出口的格子，保证预览与人数无关。
+func _find_safe_starts(symmetric: bool) -> bool:
+	var cells: Array[int] = []
+	var bounds := Rect2i(Vector2i.ZERO, GRID_SIZE)
+	for id in range(GRID_SIZE.x * GRID_SIZE.y):
+		var cell := Vector2i(id % GRID_SIZE.x, id / GRID_SIZE.x)
+		if symmetric and cell.x >= (GRID_SIZE.x >> 1):
+			continue
+		var exits := 0
+		for direction: Vector2i in DIRECTIONS:
+			var neighbor := cell + direction
+			if bounds.has_point(neighbor) and not separated(_cell_center(id), _cell_center(neighbor.y * GRID_SIZE.x + neighbor.x)):
+				exits += 1
+		if exits >= 2:
+			cells.append(id)
+	for first in range(cells.size()):
+		var chosen: Array[int] = []
+		for j in range(cells.size()):
+			var id := cells[(first + j) % cells.size()]
+			var group: Array[int] = [id]
+			if symmetric:
+				group.append(id + GRID_SIZE.x - 1 - 2 * (id % GRID_SIZE.x))
+			var candidate := chosen.duplicate()
+			for next in group:
+				var valid := true
+				for previous in candidate:
+					var a := _cell_center(previous)
+					var b := _cell_center(next)
+					if a.distance_to(b) < 180.0 or not separated(a, b):
+						valid = false
+						break
+				if not valid:
+					break
+				candidate.append(next)
+			if candidate.size() == chosen.size() + group.size():
+				chosen = candidate
+			if chosen.size() == 4:
+				safe_starts = chosen
+				return true
+	return false
+
+
+func _generate(layout_seed: int, density: int, prefer_loops: bool, symmetric: bool) -> void:
 	# Grid cells are the clear spaces. Wall keys occupy the edges between them.
 	var cell_size := size / Vector2(GRID_SIZE)
 	var candidates: Array[Vector2i] = []
