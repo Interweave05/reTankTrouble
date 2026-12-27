@@ -28,20 +28,32 @@ func _init(tanks: Array[Tank], slots: Array[int], alliances: PackedInt32Array, t
 		ammo[slot] = settings.ammo
 
 
+func ammo_remaining(tank: Tank) -> int:
+	var slot := _team_tanks.find(tank)
+	if not _active_teams.has(slot):
+		return 0
+	return ammo[slot] if _settings.ammo > 0 else -1
+
+
+# -1 表示在场数量不限。已排队销毁的弹丸不占用名额。
+func free_projectile_slots(tank: Tank) -> int:
+	var remaining: int = _settings.active_limit
+	if remaining == 0:
+		return -1
+	for shot in tank.get_tree().get_nodes_in_group("projectiles"):
+		if not shot.is_queued_for_deletion() and shot.get_shooter() == tank:
+			remaining -= 1
+			if remaining == 0:
+				break
+	return remaining
+
+
 func _ready_to_fire(slot: int) -> bool:
 	if not _active_teams.has(slot):
 		return false
 	var tank := _team_tanks[slot]
-	if protection_left > 0 or tank.health <= 0 or tank.get_fire_cooldown() > 0.0:
-		return false
-	if _settings.active_limit > 0:
-		var count := 0
-		for shot in tank.get_tree().get_nodes_in_group("projectiles"):
-			if not shot.is_queued_for_deletion() and shot.get_shooter() == tank:
-				count += 1
-				if count >= _settings.active_limit:
-					return false
-	return true
+	return protection_left <= 0 and tank.health > 0 and tank.get_fire_cooldown() <= 0.0 \
+			and free_projectile_slots(tank) != 0
 
 
 func can_fire(slot: int) -> bool:

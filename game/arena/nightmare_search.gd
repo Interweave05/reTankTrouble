@@ -49,7 +49,7 @@ func reset() -> void:
 	elapsed = 0.0
 
 
-func choose(suggested: Vector2, rng: RandomNumberGenerator, evaluate: Callable, deadline_usec: int = 0) -> Vector2:
+func choose(suggested: Vector2, rng: RandomNumberGenerator, evaluate: Callable, current: Vector2, deadline_usec: int = 0) -> Vector2:
 	_pool.clear()
 	if not _best.is_empty():
 		var shift := mini(Danger.STEPS, floori(elapsed / Danger.DT))
@@ -64,7 +64,10 @@ func choose(suggested: Vector2, rng: RandomNumberGenerator, evaluate: Callable, 
 	base.resize(Danger.STEPS)
 	base.fill(suggested)
 	_consider(base, evaluate)
-	for action: Vector2 in ACTIONS:
+	var actions := ACTIONS.duplicate()
+	if not actions.has(current):
+		actions.append(current)
+	for action: Vector2 in actions:
 		if action != suggested:
 			var plan := base.duplicate()
 			for i in range(4):

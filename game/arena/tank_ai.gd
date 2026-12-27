@@ -28,6 +28,8 @@ var _bank_target: Tank
 var _bank_until := 0.0
 
 var _tank: Tank
+var _drive := Vector2.ZERO
+var _recovering := false
 var _maze: Maze
 var _routes: AStar2D
 var _target: Tank
@@ -80,6 +82,13 @@ func _init(tank: Tank, maze: Maze, routes: AStar2D, mode: int) -> void:
 func step(delta: float, opponents: Array) -> void:
 	if _tank.health <= 0:
 		return
+	_drive = Vector2.ZERO
+	_recovering = false
+	_think(delta, opponents)
+	_tank.set_drive(_drive.x, _drive.y)
+
+
+func _think(delta: float, opponents: Array) -> void:
 	_bank_check -= delta
 	_bank_until -= delta
 	_flank_left -= delta
@@ -92,11 +101,11 @@ func step(delta: float, opponents: Array) -> void:
 		_reposition = Vector2.INF
 		_plan_route(opponents)
 	if _target == null:
-		_tank.set_drive(0, 0)
 		return
 
 	var origin := _tank.global_position
-	if _recover_if_blocked(delta):
+	_recovering = _recover_if_blocked(delta)
+	if _recovering:
 		_dodge_check = 0.0
 		return
 	if _tactical and _avoid_shots(delta, opponents):
@@ -128,7 +137,7 @@ func step(delta: float, opponents: Array) -> void:
 			throttle = _combat_throttle(aim_error)
 		elif absf(aim_error) < 0.35 and offset.length() > 130.0 and _maze.can_drive_between(origin, _target.global_position):
 			throttle = 0.72
-		_tank.set_drive(throttle, aim_error * _aim_gain)
+		_drive = Vector2(throttle, aim_error * _aim_gain)
 		if absf(aim_error) <= AIM_TOLERANCE and _shot_wait == 0.0:
 			_try_direct_shot(offset)
 		return
@@ -161,6 +170,11 @@ func _combat_throttle(error: float) -> float:
 		throttle = -0.85
 	elif distance > 210.0 or (_hard and distance > 145.0 and _shot_wait < 0.15):
 		throttle = 0.75
+	return _clear_throttle(throttle)
+
+
+func _clear_throttle(throttle: float) -> float:
+	var origin := _tank.global_position
 	if throttle != 0.0 and _maze.can_drive_between(origin, origin + _tank.global_transform.x * throttle * 52.0):
 		return throttle
 	return 0.0
@@ -173,7 +187,7 @@ func _avoid_shots(delta: float, tanks: Array) -> bool:
 		_dodge = _choose_dodge(tanks)
 	if _dodge == Vector2.INF:
 		return false
-	_tank.set_drive(_dodge.x, _dodge.y)
+	_drive = _dodge
 	_refresh_left = minf(_refresh_left, 0.12)
 	_reposition = Vector2.INF
 	_flank_left = 0.0
@@ -278,7 +292,7 @@ func _try_bank_shot() -> bool:
 	var origin := _tank.global_position
 	var incoming := _bank_point - origin
 	var error := angle_difference(_tank.global_rotation, incoming.angle())
-	_tank.set_drive(0.0, error * maxf(4.0, _aim_gain))
+	_drive = Vector2(0.0, error * maxf(4.0, _aim_gain))
 	var heading := _tank.global_transform.x
 	if absf(error) < 0.025 and _shot_wait <= 0.0:
 		# 用实际炮口方向复核交点和反射后的射线，避免转向过程中目标已移走。
@@ -392,7 +406,7 @@ func _recover_if_blocked(delta: float) -> bool:
 		_reposition = Vector2.INF
 		_refresh_left = 0.0
 	_escape_left -= delta
-	_tank.set_drive(_escape_direction * 0.8, 0.0)
+	_drive = Vector2(_escape_direction * 0.8, 0.0)
 	if _escape_left <= 0.0:
 		_refresh_left = 0.0
 	return true
@@ -425,7 +439,7 @@ func _follow_path() -> void:
 	while _waypoint < _path.size() and origin.distance_to(_path[_waypoint]) < REPOSITION_REACHED:
 		_waypoint += 1
 	if _waypoint >= _path.size():
-		_tank.set_drive(0, 0)
+		_drive = Vector2.ZERO
 		return
 	while _waypoint + 1 < _path.size() and _maze.can_drive_between(origin, _path[_waypoint + 1]):
 		_waypoint += 1
@@ -436,7 +450,7 @@ func _drive_toward(destination: Vector2, throttle: float) -> void:
 	var heading := (destination - _tank.global_position).angle()
 	var error := wrapf(heading - _tank.global_rotation, -PI, PI)
 	var speed := throttle * clampf((0.85 - absf(error)) / 0.65, 0.0, 1.0)
-	_tank.set_drive(speed, error * 3.0)
+	_drive = Vector2(speed, error * 3.0)
 
 
 func _watch_progress(delta: float) -> void:

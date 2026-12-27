@@ -69,11 +69,19 @@ func run() -> void:
 
 
 func improved(candidate: Dictionary, baseline: Dictionary) -> bool:
-	return candidate.wins >= baseline.wins and candidate.losses <= baseline.losses and candidate.score > baseline.score
+	return (
+		candidate.wins >= baseline.wins and candidate.losses <= baseline.losses
+		and candidate.mirror_silent <= baseline.mirror_silent
+		and candidate.mirror_draws <= baseline.mirror_draws
+		and candidate.score > baseline.score
+	)
 
 
 func evaluate(label: String, weights: Dictionary, first_seed: int) -> Dictionary:
-	var result := {"wins": 0, "losses": 0, "timeouts": 0, "hp_diff": 0, "score": 0}
+	var result := {
+		"wins": 0, "losses": 0, "timeouts": 0, "hp_diff": 0, "score": 0.0,
+		"mirror_draws": 0, "mirror_silent": 0, "mirror_hits": 0, "mirror_reversals_per_second": 0.0,
+	}
 	for pair in range(options.pairs):
 		for slot in range(2):
 			var modes := PackedInt32Array([roster.ControlMode.AI_CRAZY, roster.ControlMode.AI_CRAZY, 0, 0])
@@ -95,9 +103,51 @@ func evaluate(label: String, weights: Dictionary, first_seed: int) -> Dictionary
 			result.losses += session.match_score[1 - slot]
 			var cars: Array = current_scene._team_tanks
 			result.hp_diff += cars[slot].health - cars[1 - slot].health
-	result.score = (result.wins - result.losses) * (12 * options.pairs + 1) + result.hp_diff
+		await evaluate_mirror(weights, first_seed + pair, pair, result)
+	result.mirror_reversals_per_second /= options.pairs
+	# 血差每图 ±6，镜像分每图 -8 到 +6，保证净胜场优先。
+	var mirror_score: float = result.mirror_hits - 3 * result.mirror_draws - 3 * result.mirror_silent
+	var rate: float = result.mirror_reversals_per_second
+	mirror_score -= 2.0 * rate / (1.0 + rate) * options.pairs
+	result.score = (result.wins - result.losses) * (26 * options.pairs + 1) + result.hp_diff + mirror_score
 	print(label, " ", result, " ", weights)
 	return result
+
+
+func evaluate_mirror(weights: Dictionary, map_seed: int, pair: int, result: Dictionary) -> void:
+	var mode: int = roster.ControlMode.AI_NIGHTMARE
+	var settings := {
+		"health": 3, "rounds": 1, "random_maze": true, "map_density": pair % 3,
+		"ammo": 10, "cooldown": 0.35 if pair % 2 == 0 else 2.0,
+	}
+	session.start_configured(settings, PackedInt32Array([mode, mode, 0, 0]), roster.default_teams())
+	session.maze_seed = map_seed
+	await scene_changed
+	for side in range(2):
+		current_scene._bots[side].weights = weights
+		current_scene._bots[side]._rng.seed = 2 * map_seed + side
+	var last := Vector2.ZERO
+	var reversals := 0
+	var ticks := 0
+	await physics_frame
+	for tick in range(options.seconds * Engine.physics_ticks_per_second):
+		await physics_frame
+		ticks += 1
+		for side in range(2):
+			var throttle: float = current_scene._team_tanks[side].get_drive_command().x
+			if throttle * last[side] < 0.0:
+				reversals += 1
+			last[side] = throttle
+		if current_scene._round_finished:
+			break
+	var stride: int = session.MATCH_STATS_PER_TEAM
+	var stats: PackedFloat32Array = session.match_stats
+	if session.match_score[0] + session.match_score[1] == 0:
+		result.mirror_draws += 1
+	if stats[1] + stats[stride + 1] == 0:
+		result.mirror_silent += 1
+	result.mirror_hits += int(stats[2] + stats[stride + 2])
+	result.mirror_reversals_per_second += float(reversals * Engine.physics_ticks_per_second) / (2 * ticks)
 
 
 func save_profile(weights: Dictionary) -> bool:

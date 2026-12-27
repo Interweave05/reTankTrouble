@@ -2,9 +2,10 @@ extends RefCounted
 
 const Bullet := preload("res://projectile/bullet.gd")
 const Tank := preload("res://tank/tank.gd")
+const RoundRules := preload("res://arena/round_rules.gd")
 const DT := 0.06
 const STEPS := 12
-const HORIZON := DT * STEPS
+const HORIZON := STEPS * DT
 
 # 分段记录弹心的起止时间和位置，反弹前后分开求交。
 class Segment:
@@ -29,7 +30,7 @@ func _init(tank: Tank) -> void:
 		slices.append([])
 
 
-func rebuild(tanks: Array) -> void:
+func rebuild(tanks: Array, rules: RoundRules) -> void:
 	for slice in slices:
 		slice.clear()
 	for shot: Bullet in _tank.get_tree().get_nodes_in_group("projectiles"):
@@ -44,6 +45,10 @@ func rebuild(tanks: Array) -> void:
 	for enemy: Tank in tanks:
 		if enemy.health <= 0 or enemy.alliance == _tank.alliance:
 			continue
+		var ammo := rules.ammo_remaining(enemy)
+		var free_slots := rules.free_projectile_slots(enemy)
+		if ammo == 0 or free_slots == 0 or rules.protection_left > 0:
+			continue
 		var offset := _tank.global_position - enemy.global_position
 		var turn := absf(enemy.global_transform.x.angle_to(offset)) / enemy.max_turn_speed
 		var delay := maxf(turn, enemy.get_fire_cooldown())
@@ -54,7 +59,15 @@ func rebuild(tanks: Array) -> void:
 		var start := enemy.global_position + heading * muzzle.length()
 		if not wall_hit(enemy.global_position, heading, muzzle.length()).is_empty():
 			continue
-		_trace(start, heading * Bullet.SPEED, delay, HORIZON, 0, false, 0.19)
+		# 连射预测逐发衰减，避免把远期可能发射的子弹当成真实弹幕。
+		var weight := 0.19
+		for index in range(3):
+			if delay >= HORIZON or index == ammo or index == free_slots:
+				break
+			var limit := minf(HORIZON, delay + GameSession.match_rules.lifetime)
+			_trace(start, heading * Bullet.SPEED, delay, limit, 0, false, weight)
+			delay += enemy.fire_interval
+			weight *= 0.5
 
 
 func wall_hit(start: Vector2, heading: Vector2, distance: float) -> Dictionary:
@@ -105,10 +118,24 @@ func _trace(start: Vector2, velocity: Vector2, time: float, limit: float,
 		velocity = velocity.bounce(hit.normal)
 
 
-func cost(index: int, pose: Transform2D, motion: Vector2) -> float:
+# 只用真实弹道判断是否必须打断当前动作，预测中的敌方射击仍参与常规评分。
+func imminent_hit(drive: Vector2) -> bool:
+	var pose := _tank.global_transform
+	for index in range(6):
+		pose = pose.rotated_local(drive.y * _tank.max_turn_speed * DT)
+		var motion := pose.x * drive.x * _tank.max_speed * DT
+		if cost(index, pose, motion, true) > 0.0:
+			return true
+		pose.origin += motion
+	return false
+
+
+func cost(index: int, pose: Transform2D, motion: Vector2, actual_only := false) -> float:
 	var risk := 0.0
 	var time := index * DT
 	for segment: Segment in slices[index]:
+		if actual_only and segment.weight < 1.0:
+			continue
 		var begin := maxf(time, segment.begin)
 		var finish := minf(time + DT, segment.finish)
 		if finish <= begin:
@@ -120,6 +147,11 @@ func cost(index: int, pose: Transform2D, motion: Vector2) -> float:
 		var b := a + pose.basis_xform_inv((velocity - motion / DT) * (finish - begin))
 		var distance := Geometry2D.get_closest_point_to_segment(Vector2.ZERO, a, b).length()
 		if distance > 44.0:
+			continue
+		if actual_only:
+			# 预留一帧转向与加速距离，擦边弹也允许提前解除动作锁定。
+			if distance <= _bounds.size.length() * 0.5 + 5.0:
+				return 1.0
 			continue
 		var fraction := _entry_fraction(a, b - a)
 		var penalty := (44.0 - distance) * 0.85
