@@ -235,6 +235,16 @@ func _needs_clean_hit() -> bool:
 	return _ammo > 0 and _ammo <= _target.health
 
 
+func _decisive_duel() -> bool:
+	if _target == null:
+		return false
+	if _tank.fire_interval < 1.0 or _tank.health > 2 or _target.health > 2:
+		return false
+	var enemy_ammo := _rules.ammo_remaining(_target)
+	return (_tank.health == 1 or _target.health == 1) \
+			and _ammo > 0 and _ammo <= 2 and enemy_ammo > 0 and enemy_ammo <= 2
+
+
 func _combat_throttle(error: float) -> float:
 	if absf(error) > 0.55:
 		return 0.0
@@ -242,6 +252,10 @@ func _combat_throttle(error: float) -> float:
 	var gap := origin.distance_to(_target.global_position)
 	if _ready and _needs_clean_hit():
 		return _clear_throttle(1.0) if gap > CLOSE_GAP else 0.0
+	# 双方的剩余弹药都只够按当前血量逐发击杀时，长冷却不应把终结距离再次拉开。
+	# 真实来弹仍由 _score_plan 的危险评分打断接近。
+	if _decisive_duel() and gap > CLOSE_GAP:
+		return _clear_throttle(0.75)
 	var enemy_can_shoot := _rules.ammo_remaining(_target) != 0 and _rules.free_projectile_slots(_target) != 0
 	var retreat := _ammo == 0 or _free_slots == 0 or _shot_wait > 0.6 * _tank.fire_interval
 	var throttle := 0.0
@@ -394,7 +408,8 @@ func _update_tactics(origin: Vector2, nearby_shot: bool) -> void:
 	_shot_cost = minf(_shot_cost, 35.0 * float(weights.attack))
 
 	var away := _target.global_position.direction_to(origin)
-	_closing = _ready and _visible and _needs_clean_hit() and _flank_left <= 0.0
+	_closing = _visible and _flank_left <= 0.0 \
+			and ((_ready and _needs_clean_hit()) or _decisive_duel())
 	if _ammo == 0:
 		_peek = Vector2.INF
 		_withdraw = false
@@ -516,7 +531,7 @@ func _score_plan(sequence: PackedVector2Array, suggested: Vector2) -> Vector2:
 			var gain := _tank.global_position.distance_to(_goal) - pose.origin.distance_to(_goal)
 			var progress_weight := 1.2 if _peek != Vector2.INF else 0.32
 			if _closing:
-				progress_weight = 0.65
+				progress_weight = 1.1 if _decisive_duel() else 0.65
 			elif _following_route:
 				progress_weight = 0.95 if index == 3 else 0.18
 			score += float(weights.progress) * gain * progress_weight
