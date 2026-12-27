@@ -21,6 +21,7 @@ class FrameBudget:
 
 
 var _budget: FrameBudget
+var _deferred_frames := 0
 var _warmup := 0
 var _search := Search.new()
 var weights := Search.load_weights()
@@ -73,8 +74,7 @@ func step(delta: float, tanks: Array) -> void:
 		if other == _tank or other.health <= 0:
 			continue
 		if other.alliance == _tank.alliance:
-			if _plans.has(other):
-				_friends.append(other)
+			_friends.append(other)
 			continue
 		if not _models.has(other):
 			_models[other] = Model.new(other)
@@ -112,6 +112,10 @@ func step(delta: float, tanks: Array) -> void:
 				urgent = true
 				break
 	if _check <= 0.00001 or (urgent and _check > 0.05) or (_requested and not _permit):
+		if not urgent and _budget.count > 1 and Time.get_ticks_usec() >= _budget.deadline and _deferred_frames < 2:
+			_deferred_frames += 1
+			return
+		_deferred_frames = 0
 		_decide(tanks, suggested)
 		_check = 0.05 if urgent or _visible or _budget.count == 1 else 0.1
 	var drive := _control
@@ -144,7 +148,7 @@ func _aim_offset() -> Vector2:
 
 func _team_bias(enemy: Tank) -> float:
 	for friend in _friends:
-		if _plans[friend].target == enemy:
+		if _plans.has(friend) and _plans[friend].target == enemy:
 			return -145.0 if enemy.health == 1 else 50.0
 	return 0.0
 
@@ -152,6 +156,8 @@ func _team_bias(enemy: Tank) -> float:
 func _position_bias(point: Vector2) -> float:
 	var cost := 0.0
 	for friend in _friends:
+		if not _plans.has(friend):
+			continue
 		var plan: Dictionary = _plans[friend]
 		if point.distance_to(plan.goal) < 70.0:
 			cost += 180.0
@@ -202,7 +208,10 @@ func _decide(tanks: Array, suggested: Vector2) -> void:
 		_denial = _model.denial(origin, heading, allied_shots)
 		if not _requested and _denial >= 0.5 and _chance >= 0.12 and _tank.health > 1:
 			_requested = _clear_flight(origin, origin + heading * origin.distance_to(_target.global_position))
-	var deadline := _budget.deadline if _budget.count > 1 else 0
+	var deadline := 0
+	if _budget.count > 1:
+		var share := roundi(250000.0 / Engine.physics_ticks_per_second / _budget.count)
+		deadline = mini(_budget.deadline, Time.get_ticks_usec() + share)
 	_control = _search.choose(suggested, _rng, _score_plan.bind(suggested), deadline)
 	_permit = _search.fire
 	_plans[_tank] = {"target": _target, "goal": _goal, "heading": heading, "firing": _requested and _permit}
@@ -285,10 +294,12 @@ func _score_plan(sequence: PackedVector2Array, suggested: Vector2) -> Vector2:
 			var gain := _tank.global_position.distance_to(_goal) - pose.origin.distance_to(_goal)
 			score += float(weights.progress) * gain * (1.2 if _peek != Vector2.INF else 0.32)
 			for friend in _friends:
-				var plan: Dictionary = _plans[friend]
 				var relative := pose.origin - friend.global_position
-				if relative.length() < 54.0:
+				if (relative - friend.get_actual_velocity() * time).length() < 54.0:
 					score -= 32.0
+				if not _plans.has(friend):
+					continue
+				var plan: Dictionary = _plans[friend]
 				var line: Vector2 = plan.heading
 				if plan.firing and relative.dot(line) > 0 and absf(relative.cross(line)) < 26.0:
 					score -= 90.0
@@ -312,6 +323,9 @@ func _try_bank_shot() -> bool:
 		var samples := 180
 		if _budget.count > 1:
 			var remaining := _budget.deadline - Time.get_ticks_usec()
+			if remaining <= 0:
+				_scan_left = 0.05
+				return false
 			samples = 60 if remaining < 1000 else 120
 		for index in range(samples):
 			var heading := Vector2.from_angle(index * TAU / samples)

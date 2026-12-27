@@ -44,6 +44,9 @@ var _active_teams: Array[int] = []
 var _active_tanks: Array[Tank] = []
 var _bots: Dictionary[int, TankAI] = {}
 var _team_plans := {}
+var _ai_stats: Label
+var _ai_cost := PackedInt64Array([0, 0, 0, 0])
+var _ai_peak := 0
 var _ai_budget := NightmareAI.FrameBudget.new()
 var _pending_fire: Dictionary[int, bool] = {}
 var _routes: AStar2D
@@ -455,13 +458,33 @@ func _setup_online() -> void:
 	GameSession.ready_for_round.rpc_id(1, GameSession.epoch, GameSession.local_slot)
 
 
+func _run_bot(team: int, delta: float) -> void:
+	var start := Time.get_ticks_usec()
+	_bots[team].step(delta, _active_tanks)
+	_ai_cost[team] = Time.get_ticks_usec() - start
+
+
+func _update_ai_stats() -> void:
+	var total := 0
+	for cost in _ai_cost:
+		total += cost
+	_ai_peak = maxi(_ai_peak, total)
+	if Engine.get_physics_frames() % 15 == 0:
+		_ai_stats.text = "AI 微秒  绿 %d  红 %d  黄 %d  蓝 %d   总计 %d  峰值 %d   FPS %d" % [
+			_ai_cost[0], _ai_cost[1], _ai_cost[2], _ai_cost[3], total, _ai_peak, Engine.get_frames_per_second()]
+		_ai_peak = 0
+
+
 func _physics_process(delta: float) -> void:
+	_ai_cost.fill(0)
 	if GameSession.is_online():
 		_step_online(delta)
 	elif GameSession.local_rl_training:
 		_step_rl()
 	elif not _round_finished:
 		_step_local(delta)
+	if _ai_stats != null and _ai_stats.visible:
+		_update_ai_stats()
 	if not GameSession.local_rl_training and not _round_finished and not _waiting_for_players and _guest == null:
 		_set_round_tick(_round_tick + 1)
 		var timed_out: bool = _seconds_left == 0 and GameSession.match_rules.seconds > 0
@@ -525,7 +548,7 @@ func _step_local(delta: float) -> void:
 		if tank.health == 0:
 			continue
 		if LocalRoster.BOT_MODES.has(mode):
-			_bots[team].step(delta, _active_tanks)
+			_run_bot(team, delta)
 		elif mode == LocalRoster.ControlMode.EXTERNAL:
 			_apply_external_control(tank, team)
 		else:
@@ -574,7 +597,7 @@ func _step_online(delta: float) -> void:
 					continue
 				var mode := _controls[team]
 				if LocalRoster.BOT_MODES.has(mode) and _bots.has(team):
-					_bots[team].step(delta, _active_tanks)
+					_run_bot(team, delta)
 				elif mode == LocalRoster.ControlMode.EXTERNAL:
 					_apply_external_control(tank, team)
 				elif team == GameSession.local_slot:
@@ -608,7 +631,7 @@ func _apply_rl_control(tank: Tank, team: int, delta: float) -> void:
 	if rl_step_running():
 		if not _rl_step_actions.has(team):
 			if tank.health > 0:
-				_bots[team].step(delta, _active_tanks)
+				_run_bot(team, delta)
 			return
 		var action: Dictionary = _rl_step_actions[team]
 		if tank.health > 0:
@@ -802,8 +825,16 @@ func apply_snapshot(tick: int, acknowledged: int, tanks: PackedFloat32Array, sho
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or _exit_confirm.visible:
 		return
-	if event.physical_keycode == KEY_F3 and _guest != null:
-		_guest.toggle_stats(hud)
+	if event.physical_keycode == KEY_F3:
+		if _guest != null:
+			_guest.toggle_stats(hud)
+		elif _ai_stats == null:
+			_ai_stats = Label.new()
+			_ai_stats.position = Vector2(30, 10)
+			_ai_stats.add_theme_color_override("font_color", Color("#283527"))
+			hud.add_child(_ai_stats)
+		else:
+			_ai_stats.visible = not _ai_stats.visible
 		return
 	if _round_finished and event.physical_keycode == KEY_R:
 		_request_next_round()
