@@ -23,7 +23,10 @@ func _initialize() -> void:
 func run() -> void:
 	var session = root.get_node("GameSession")
 	var roster = load("res://arena/local_roster.gd")
-	var map_count := clampi(int(OS.get_environment("AI_BENCHMARK_MAPS")), 1, MAPS)
+	var map_count := MAPS
+	var requested_count := OS.get_environment("AI_BENCHMARK_MAPS")
+	if not requested_count.is_empty():
+		map_count = clampi(int(requested_count), 1, MAPS)
 	var selected_maps := MAP_TYPES
 	var requested_map := OS.get_environment("AI_BENCHMARK_MAP")
 	if requested_map in MAP_TYPES:
