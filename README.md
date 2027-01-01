@@ -96,7 +96,7 @@
 
 </details>
 
-## 五档内置 AI
+## 六档内置 AI
 
 | 难度 | 你会遇到什么 |
 | --- | --- |
@@ -105,6 +105,28 @@
 | 困难 | 趁你装填时换位，直射受阻时尝试一次反弹 |
 | 疯狂 | 抢占侧翼，优先追击残血对手，在闪避中反击 |
 | 噩梦 | 探头诱射，利用反弹封住出口，和队友协同包夹 |
+| 地狱 | 学习你的闪避习惯，预判反击，连续射击封锁退路 |
+
+<details>
+<summary><b>地狱 AI 如何推演对手的反应？</b></summary>
+
+地狱 AI 从噩梦的走位搜索中保留最多 4 条计划。双方能直接交火时，计算时间允许的话，它会把每条计划与对手的 7 种反应配对，比较双方在接下来 0.72 秒内的射击机会，并将弹丸抵达时的走位外推至 1.44 秒。评分同时考虑对手最常用的反应和对自己最不利的反击。
+
+它每 0.1 秒观察一次对手的实际移动，分别统计平时和来弹逼近时的动作变化。同一场比赛内，下一局会沿用各对手的反应记录。新比赛重新学习。
+
+备弹充足时，它会预测在途弹丸经过墙面反弹后能封住哪些路线，优先瞄准剩余出口。对手转身或装填时，它会尝试抢占近射位置。
+
+在仓库根目录用 PowerShell 复测地狱与噩梦的对战。默认在纯空地和随机迷宫各跑 6 组，每组交换席位打两局。输出中的胜场、开火数和命中数均按噩梦、地狱的顺序排列。多车共享搜索时间，复跑结果可能有差异。
+
+```powershell
+$env:AI_BENCHMARK_PAIR = "AI_NIGHTMARE:AI_HELL"
+$env:AI_BENCHMARK_FIRST_SEED = "7300"
+$env:AI_BENCHMARK_AMMO = "0"       # 每车备弹，0 表示无限
+$env:AI_BENCHMARK_COOLDOWN = "0.35"
+.\Godot_v4.7.2\Godot_v4.7.2-stable_win64_console.exe --headless --path game --fixed-fps 60 --script (Resolve-Path .\tools\benchmark_ai_difficulty.gd).Path
+```
+
+</details>
 
 <details>
 <summary><b>噩梦 AI 如何选择下一步？</b></summary>

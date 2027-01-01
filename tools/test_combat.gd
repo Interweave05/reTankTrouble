@@ -25,6 +25,7 @@ func run() -> void:
 	await check_lifetime()
 	await check_simultaneous_fire()
 	await check_empty_ammo()
+	await check_hell_ai()
 	await check_external_agent()
 	print("战斗与外部 AI 回归，失败 %d 项" % failures)
 	quit(1 if failures else 0)
@@ -110,6 +111,45 @@ func check_empty_ammo() -> void:
 			await physics_frame
 		check(session.match_stats[1] == 1 and current_scene._rules.blocked_fire_attempts[0] == 0,
 			"%s 开火次数或空弹请求异常" % roster.CONTROL_NAMES[mode])
+
+
+func check_hell_ai() -> void:
+	await start({"rounds": 2}, roster.ControlMode.AI_HELL)
+	var bot = current_scene._bots[0]
+	var tank = current_scene._team_tanks[0]
+	var enemy = current_scene._team_tanks[1]
+	tank.position = Vector2(200, 324)
+	tank.rotation = 0.0
+	enemy.position = Vector2(400, 324)
+	enemy.rotation = PI / 2
+	var model = bot._new_model(enemy)
+	model.set_suppression(true)
+	current_scene._rules.try_fire(tank)
+	var shot = get_first_node_in_group("projectiles")
+	shot.position = Vector2(310, 324)
+	model.predict(tank.global_position, bot._muzzle_distance)
+	check(model.replies[0].covered and not model.replies[2].covered, "地狱 AI 未区分已封锁和可逃离的路线")
+	var escape: Vector2 = tank.global_position.direction_to(model.aim)
+	check(model.denial(tank.global_position, escape, [shot]) > model.denial(tank.global_position, Vector2.RIGHT, [shot]),
+		"地狱 AI 未优先封锁剩余退路")
+	# 重复呈现停车遇弹后倒车的反应，验证跨局学到的条件概率。
+	for sample in range(10):
+		enemy.position = Vector2(400, 324)
+		enemy.set_drive(0, 0)
+		enemy.simulate_tick(0.1)
+		model.observe(0.1)
+		enemy.set_drive(-1, 0)
+		enemy.simulate_tick(0.1)
+		model.observe(0.1)
+	session.next_round()
+	await scene_changed
+	await physics_frame
+	bot = current_scene._bots[0]
+	model = bot._new_model(current_scene._team_tanks[1])
+	model.predict(current_scene._team_tanks[0].global_position, bot._muzzle_distance)
+	check(model.weights[2] > model.weights[0], "地狱 AI 跨局丢失受压倒车习惯")
+	await start({}, roster.ControlMode.WASD)
+	check(session.opponent_reactions.is_empty(), "新比赛沿用了上场对手的反应记录")
 
 
 func check_external_agent() -> void:

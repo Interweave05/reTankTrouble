@@ -10,6 +10,7 @@ const ArenaObservations := preload("res://arena/arena_observations.gd")
 const RoundRules := preload("res://arena/round_rules.gd")
 const TankAI := preload("res://arena/tank_ai.gd")
 const NightmareAI := preload("res://arena/nightmare_ai.gd")
+const HellAI := preload("res://arena/hell_ai.gd")
 const Tank := preload("res://tank/tank.gd")
 const Maze := preload("res://arena/maze.gd")
 const Bullet := preload("res://projectile/bullet.gd")
@@ -156,7 +157,9 @@ func _create_bots() -> void:
 		var mode := _controls[team]
 		if _bots.has(team):
 			continue
-		if mode == LocalRoster.ControlMode.AI_NIGHTMARE:
+		if mode == LocalRoster.ControlMode.AI_HELL:
+			_bots[team] = HellAI.new(_team_tanks[team], _maze, _routes, mode, _team_plans, _rules, _ai_budget)
+		elif mode == LocalRoster.ControlMode.AI_NIGHTMARE:
 			_bots[team] = NightmareAI.new(_team_tanks[team], _maze, _routes, mode, _team_plans, _rules, _ai_budget)
 		elif LocalRoster.BOT_MODES.has(mode) or mode == LocalRoster.ControlMode.RL:
 			_bots[team] = TankAI.new(_team_tanks[team], _maze, _routes, mode, _rules)

@@ -94,6 +94,18 @@ func choose(suggested: Vector2, rng: RandomNumberGenerator, evaluate: Callable, 
 	return _best[0]
 
 
+# 只对首轮留下的完整计划做双边推演，下一帧从复评后的优胜计划继续搜索。
+func refine(evaluate: Callable) -> Vector2:
+	var best_score := -INF
+	for entry in _pool:
+		var score: float = entry.score + evaluate.call(entry.plan, entry.fire)
+		if score > best_score:
+			best_score = score
+			_best = entry.plan
+			fire = entry.fire
+	return _best[0]
+
+
 func _consider(plan: PackedVector2Array, evaluate: Callable) -> void:
 	for entry in _pool:
 		if entry.plan == plan:

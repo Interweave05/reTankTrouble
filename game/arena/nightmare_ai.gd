@@ -82,6 +82,10 @@ func _init(tank: Tank, maze: Maze, routes: AStar2D, mode: int, plans: Dictionary
 	budget.count += 1
 
 
+func _new_model(enemy: Tank) -> Model:
+	return Model.new(enemy)
+
+
 func _think(delta: float, tanks: Array) -> void:
 	_budget.begin()
 	_check -= delta
@@ -98,7 +102,7 @@ func _think(delta: float, tanks: Array) -> void:
 			_friends.append(other)
 			continue
 		if not _models.has(other):
-			_models[other] = Model.new(other)
+			_models[other] = _new_model(other)
 		_models[other].observe(delta)
 
 	# 基类提供本帧可行的射击与寻路建议，最终动作由滚动规划选定。
@@ -363,12 +367,16 @@ func _decide(tanks: Array, suggested: Vector2, nearby_shot: bool) -> void:
 	if _budget.count > 1:
 		var share := roundi(250000.0 / Engine.physics_ticks_per_second / _budget.count)
 		deadline = mini(_budget.deadline, Time.get_ticks_usec() + share)
-	var selected := _search.choose(suggested, _rng, _score_plan.bind(suggested), _control, deadline)
+	var selected := _choose_plan(suggested, deadline)
 	if signf(selected.x) != signf(_control.x):
 		_drive_age = 0.0
 	_control = selected
 	_permit = _search.fire
 	_plans[_tank] = {"target": _target, "goal": _goal, "heading": heading, "firing": _requested and _permit}
+
+
+func _choose_plan(suggested: Vector2, deadline: int) -> Vector2:
+	return _search.choose(suggested, _rng, _score_plan.bind(suggested), _control, deadline)
 
 
 func _return_fire_cost(origin: Vector2, heading: Vector2) -> float:

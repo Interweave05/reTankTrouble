@@ -31,6 +31,7 @@ var series_active := false
 var match_round := 1
 var match_score := Vector4i.ZERO
 var match_stats := PackedFloat32Array()
+var opponent_reactions := {}
 var local_controls := PackedInt32Array(LocalRoster.DEFAULT_CONTROLS)
 var local_teams := PackedInt32Array([0, 1, 2, 3])
 var local_rules := MatchSettings.DEFAULTS.duplicate()
@@ -219,6 +220,7 @@ func _round_seed() -> int:
 
 
 func _reset_match_stats() -> void:
+	opponent_reactions.clear()
 	match_stats.resize(MATCH_STATS_SIZE)
 	match_stats.fill(0.0)
 

@@ -1,8 +1,8 @@
 extends RefCounted
 
-enum ControlMode { EMPTY, AI, WASD, ARROWS, MOUSE, IJKL, EXTERNAL, RL, AI_EASY, AI_HARD, AI_CRAZY, AI_NIGHTMARE }
+enum ControlMode { EMPTY, AI, WASD, ARROWS, MOUSE, IJKL, EXTERNAL, RL, AI_EASY, AI_HARD, AI_CRAZY, AI_NIGHTMARE, AI_HELL }
 
-const BOT_MODES := [ControlMode.AI_EASY, ControlMode.AI, ControlMode.AI_HARD, ControlMode.AI_CRAZY, ControlMode.AI_NIGHTMARE]
+const BOT_MODES := [ControlMode.AI_EASY, ControlMode.AI, ControlMode.AI_HARD, ControlMode.AI_CRAZY, ControlMode.AI_NIGHTMARE, ControlMode.AI_HELL]
 
 const TEAM_NAMES := ["绿方", "红方", "黄方", "蓝方"]
 const ALLIANCE_NAMES := ["A队", "B队", "C队", "D队"]
@@ -14,7 +14,7 @@ const DEFAULT_CONTROLS := [ControlMode.WASD, ControlMode.AI, ControlMode.EMPTY, 
 const DEFAULT_REMOTE_CONTROLS := [ControlMode.WASD, ControlMode.WASD, ControlMode.WASD, ControlMode.WASD]
 const PREFERRED_CONTROLS := [ControlMode.WASD, ControlMode.ARROWS, ControlMode.MOUSE, ControlMode.IJKL]
 const PLAYER_MODES := [ControlMode.WASD, ControlMode.ARROWS, ControlMode.MOUSE, ControlMode.IJKL]
-const CONTROL_NAMES := ["空位", "普通 AI", "WASD + 空格", "方向键 + 回车", "鼠标跟随", "IJKL + O", "外部 AI", "强化学习", "简单 AI", "困难 AI", "疯狂 AI", "噩梦 AI"]
+const CONTROL_NAMES := ["空位", "普通 AI", "WASD + 空格", "方向键 + 回车", "鼠标跟随", "IJKL + O", "外部 AI", "强化学习", "简单 AI", "困难 AI", "疯狂 AI", "噩梦 AI", "地狱 AI"]
 const CONTROL_GUIDES := [
 	"", "普通 AI，预判射击、保持距离并躲避来弹。", "W/S 前进和后退，A/D 转向，空格开火。",
 	"↑/↓ 前进和后退，←/→ 转向，回车开火。",
@@ -26,6 +26,7 @@ const CONTROL_GUIDES := [
 	"困难 AI，主动规避、战术换位并尝试一次反弹射击。",
 	"疯狂 AI，优先抢占射位，预判反弹并在闪避中反击。",
 	"噩梦 AI，预判攻防、探头诱射、反弹封路并协同包夹。",
+	"地狱 AI，推演双方攻防，学习对手的闪避习惯，用连续炮火封锁退路。",
 ]
 const KEY_BINDINGS := {
 	ControlMode.WASD: [KEY_W, KEY_S, KEY_A, KEY_D, KEY_SPACE],

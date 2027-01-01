@@ -64,8 +64,8 @@ func _init(tank: Tank, maze: Maze, routes: AStar2D, mode: int, rules: RoundRules
 	_routes = routes
 	_rules = rules
 	_easy = mode == Roster.ControlMode.AI_EASY
-	_nightmare = mode == Roster.ControlMode.AI_NIGHTMARE
-	_crazy = mode == Roster.ControlMode.AI_CRAZY or mode == Roster.ControlMode.AI_NIGHTMARE
+	_nightmare = mode == Roster.ControlMode.AI_NIGHTMARE or mode == Roster.ControlMode.AI_HELL
+	_crazy = mode == Roster.ControlMode.AI_CRAZY or _nightmare
 	_hard = _crazy or mode == Roster.ControlMode.AI_HARD
 	if _hard:
 		_dodge_interval = 0.065

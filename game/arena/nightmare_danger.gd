@@ -17,6 +17,7 @@ class Segment:
 
 
 var wall_cache: Dictionary = {}
+var duel_target: Tank
 var _tank: Tank
 var _bounds: Rect2
 var slices: Array[Array] = []
@@ -60,7 +61,8 @@ func rebuild(tanks: Array, rules: RoundRules) -> void:
 		if not wall_hit(enemy.global_position, heading, muzzle.length()).is_empty():
 			continue
 		# 连射预测逐发衰减，避免把远期可能发射的子弹当成真实弹幕。
-		var weight := 0.19
+		# 单独推演反击的目标只保留少量预警权重，其他方向的威胁正常计分。
+		var weight := 0.05 if enemy == duel_target else 0.19
 		for index in range(3):
 			if delay >= HORIZON or index == ammo or index == free_slots:
 				break
