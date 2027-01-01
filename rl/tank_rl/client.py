@@ -260,9 +260,9 @@ class RLClient:
                 return False
             if match_id is not None and message.get("match_id") != match_id:
                 return False
-            if controls is None:
-                return True
             tick = int(message.get("physics_tick", -1))
+            if controls is None:
+                return after_tick < 0 or tick > after_tick
             if message.get("phase") == "round_finished":
                 return tick >= after_tick
             applied = message.get("applied_controls")

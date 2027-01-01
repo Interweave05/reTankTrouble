@@ -86,12 +86,14 @@ def projectile_path_prediction(
     target: Point,
     walls: Iterable[Wall],
     bounces_left: int = 0,
+    *,
+    wall_width: float = 6.0,
+    projectile_radius: float = 3.0,
 ) -> tuple[float, float, bool]:
     """预测弹丸在剩余寿命内对目标的最近威胁。
 
     返回 ``(最近距离, 到达最近点的时间, 是否在某时刻继续接近目标)``。
-    预测会按顺序处理剩余反弹，因此能够识别穿过拐角后折返的弹丸。墙体按
-    线段处理，与游戏中的无厚度碰撞墙一致；其他坦克对弹丸的遮挡不在预测中。
+    按游戏中的矩形墙和圆形弹丸处理剩余反弹。其他坦克的遮挡不在预测中。
     """
 
     life_left = max(0.0, float(remaining_life))
@@ -111,7 +113,9 @@ def projectile_path_prediction(
     eps = 1e-7
 
     for _ in range(bounces + 1):
-        hit = _first_wall_hit(origin, direction, wall_list, life_left)
+        hit = _projectile_wall_hit(
+            origin, direction, wall_list, life_left, wall_width, projectile_radius
+        )
         hit_time = life_left if hit is None else min(life_left, hit[0])
         end = (
             origin[0] + direction[0] * hit_time,
@@ -150,6 +154,56 @@ def projectile_path_prediction(
             break
 
     return best_distance, best_time, approaches
+
+
+def _projectile_wall_hit(
+    origin: Point, velocity: Point, walls: tuple[Wall, ...], duration: float,
+    wall_width: float, radius: float,
+) -> tuple[float, Point] | None:
+    """求弹心进入扩张矩形的时间，墙角处按圆弧修正接触点和法线。"""
+    if wall_width == 0 and radius == 0:
+        return _first_wall_hit(origin, velocity, walls, duration)
+    x, y = origin
+    vx, vy = velocity
+    half = wall_width * 0.5
+    speed_squared = vx * vx + vy * vy
+    best = None
+    for x1, y1, x2, y2 in walls:
+        # Maze._wall_rect 在墙的两端也各延伸半个墙宽。
+        left, right = min(x1, x2) - half, max(x1, x2) + half
+        top, bottom = min(y1, y2) - half, max(y1, y2) + half
+        face_x = left - radius if vx > 0 else right + radius
+        face_y = top - radius if vy > 0 else bottom + radius
+        tx = (face_x - x) / vx if vx else -math.inf
+        ty = (face_y - y) / vy if vy else -math.inf
+        time = max(tx, ty)
+        if time > duration:
+            continue
+        # 起点可能已在外接矩形的圆角区域内。
+        px = x + vx * max(time, 0.0)
+        py = y + vy * max(time, 0.0)
+        if not (left - radius - 1e-7 <= px <= right + radius + 1e-7
+                and top - radius - 1e-7 <= py <= bottom + radius + 1e-7):
+            continue
+        if left <= px <= right or top <= py <= bottom:
+            if time < 0.0:
+                continue
+            normal = (-math.copysign(1.0, vx), 0.0) if tx >= ty else (0.0, -math.copysign(1.0, vy))
+        else:
+            corner_x = left if px < left else right
+            corner_y = top if py < top else bottom
+            dx, dy = x - corner_x, y - corner_y
+            dot = dx * vx + dy * vy
+            discriminant = dot * dot - speed_squared * (dx * dx + dy * dy - radius * radius)
+            if discriminant <= 0.0:
+                continue
+            time = (-dot - math.sqrt(discriminant)) / speed_squared
+            if not 0.0 <= time <= duration:
+                continue
+            normal = ((dx + vx * time) / radius, (dy + vy * time) / radius)
+        duration = time
+        best = time, normal
+    return best
 
 
 def _first_wall_hit(

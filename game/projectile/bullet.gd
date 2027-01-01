@@ -33,12 +33,11 @@ func simulate_tick(delta: float) -> void:
 	if is_queued_for_deletion():
 		return
 
-	_remaining_life -= delta
+	var travel_time := minf(delta, _remaining_life)
+	_remaining_life = MatchSettings.tick_timer(_remaining_life, delta)
+	_travel(velocity * travel_time)
 	if _remaining_life <= 0.0:
 		queue_free()
-		return
-
-	_travel(velocity * delta)
 
 
 func _travel(remaining: Vector2) -> void:
@@ -70,10 +69,10 @@ func _finish_impact(collider: Object) -> void:
 		if is_instance_valid(_shooter) and get_parent().has_method("can_damage") \
 				and not get_parent().can_damage(_shooter, collider):
 			return
-		if int(collider.get("health")) > 0 and is_instance_valid(_shooter) \
-				and get_parent().has_method("record_tank_hit"):
-			get_parent().record_tank_hit(_shooter, collider, DAMAGE, get_instance_id())
-		collider.take_damage(DAMAGE)
+		if is_instance_valid(_shooter) and get_parent().has_method("apply_tank_hit"):
+			get_parent().apply_tank_hit(_shooter, collider, DAMAGE, get_instance_id())
+		else:
+			collider.take_damage(DAMAGE)
 
 
 func get_remaining_life() -> float:

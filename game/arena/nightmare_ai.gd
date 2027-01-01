@@ -5,7 +5,6 @@ const Model := preload("res://arena/opponent_model.gd")
 const BANK_RANGE := 680.0
 const CLOSE_GAP := 45.0
 const Search := preload("res://arena/nightmare_search.gd")
-const RoundRules := preload("res://arena/round_rules.gd")
 
 # 同场 AI 共享物理帧预算；只限制额外搜索，基础动作与紧急避弹始终保留。
 class FrameBudget:
@@ -53,7 +52,6 @@ var _risk_weight := 1.0
 var _pressure := 0.0
 var _chance := 0.0
 var _denial := 0.0
-var _rules: RoundRules
 var _ammo := -1
 var _free_slots := -1
 var _ready := false
@@ -73,8 +71,7 @@ var _breakout_left := 0.0
 
 func _init(tank: Tank, maze: Maze, routes: AStar2D, mode: int, plans: Dictionary,
 		rules: RoundRules, budget: FrameBudget = FrameBudget.new()) -> void:
-	super(tank, maze, routes, mode)
-	_rules = rules
+	super(tank, maze, routes, mode, rules)
 	_aim_gain = 22.0
 	_danger = Danger.new(tank)
 	_plans = plans

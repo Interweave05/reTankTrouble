@@ -17,7 +17,8 @@ if TYPE_CHECKING:
     from .windows_job import WindowsProcessJob
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+RL_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = RL_ROOT.parent
 DEFAULT_GAME_PATH = REPO_ROOT / "game"
 SLOT_COUNT = 4
 
@@ -211,10 +212,17 @@ class GameLauncher:
 
 
 def load_launch_config(path: str | Path) -> GameLaunchConfig:
-    config_path = Path(path)
+    config_path = Path(path).expanduser()
+    if not config_path.is_absolute() and not config_path.is_file():
+        config_path = RL_ROOT / config_path
     data = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
     env_data = data.get("env", data)
-    return GameLaunchConfig.from_mapping(env_data)
+    config = GameLaunchConfig.from_mapping(env_data)
+    # 与训练和评估入口一致，YAML 内的相对路径以 rl 目录为基准。
+    if config.game_path:
+        config.game_path = str((RL_ROOT / Path(config.game_path).expanduser()).resolve())
+    config.log_dir = str((RL_ROOT / Path(config.log_dir).expanduser()).resolve())
+    return config
 
 
 def main() -> None:

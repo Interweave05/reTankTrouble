@@ -501,7 +501,10 @@ class RewardCalculator:
         team_damage = bool(_match(state).get('team_damage', True))
         result: dict[int, dict[str, float]] = {}
         radius = max(1.0, self.config.bullet_threat_radius)
-        walls = as_walls(_dict(state.get('world')).get('walls'))
+        world = _dict(state.get('world'))
+        walls = as_walls(world.get('walls'))
+        wall_width = _number(world.get('wall_width'), 6.0)
+        projectile_radius = _number(_dict(world.get('projectile')).get('collision_radius'), 3.0)
         for projectile in _list_dicts(state.get('projectiles')):
             shooter_slot = int(projectile.get('shooter_slot', -1))
             if shooter_slot == slot and bool(projectile.get('shooter_collision_exempt', False)):
@@ -518,6 +521,8 @@ class RewardCalculator:
                 target,
                 walls,
                 int(projectile.get('bounces_left', 0)),
+                wall_width=wall_width,
+                projectile_radius=_number(projectile.get('radius'), projectile_radius),
             )
             if not incoming or distance > radius:
                 continue

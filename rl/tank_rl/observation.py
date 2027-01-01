@@ -63,6 +63,8 @@ class ObservationBuilder:
         max_speed = max(1.0, _number(vehicle.get("max_speed"), 155.0))
         max_projectile_speed = max(1.0, _number(projectile_profile.get("speed"), 420.0))
         projectile_lifetime = max(0.01, _number(projectile_profile.get("lifetime"), 3.0))
+        wall_width = _number(world.get("wall_width"), 6.0)
+        projectile_radius = _number(projectile_profile.get("collision_radius"), 3.0)
         max_bounces = max(1.0, _number(projectile_profile.get("max_bounces"), 2.0))
         threat_radius = max(1.0, float(self.config.bullet_threat_radius))
         ammo_per_tank = max(1.0, _number(match.get("ammo_per_tank")))
@@ -146,6 +148,8 @@ class ObservationBuilder:
                 self_position,
                 walls,
                 int(_number(projectile.get("bounces_left"))),
+                wall_width=wall_width,
+                projectile_radius=_number(projectile.get("radius"), projectile_radius),
             )
             projectile_candidates.append(
                 {

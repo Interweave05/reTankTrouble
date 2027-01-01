@@ -12,6 +12,8 @@ const Bullet := preload("res://projectile/bullet.gd")
 const Tank := preload("res://tank/tank.gd")
 const Maze := preload("res://arena/maze.gd")
 const Roster := preload("res://arena/local_roster.gd")
+const MatchSettings := preload("res://arena/match_settings.gd")
+const RoundRules := preload("res://arena/round_rules.gd")
 
 var _easy := false
 var _hard := false
@@ -33,6 +35,7 @@ var _drive := Vector2.ZERO
 var _recovering := false
 var _maze: Maze
 var _routes: AStar2D
+var _rules: RoundRules
 var _target: Tank
 var _path := PackedVector2Array()
 var _waypoint := 0
@@ -55,10 +58,11 @@ var _escape_direction := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
-func _init(tank: Tank, maze: Maze, routes: AStar2D, mode: int) -> void:
+func _init(tank: Tank, maze: Maze, routes: AStar2D, mode: int, rules: RoundRules) -> void:
 	_tank = tank
 	_maze = maze
 	_routes = routes
+	_rules = rules
 	_easy = mode == Roster.ControlMode.AI_EASY
 	_nightmare = mode == Roster.ControlMode.AI_NIGHTMARE
 	_crazy = mode == Roster.ControlMode.AI_CRAZY or mode == Roster.ControlMode.AI_NIGHTMARE
@@ -94,7 +98,10 @@ func _think(delta: float, opponents: Array) -> void:
 	_bank_check -= delta
 	_bank_until -= delta
 	_flank_left -= delta
-	_shot_wait = maxf(0.0, _shot_wait - delta)
+	_shot_wait = MatchSettings.tick_timer(_shot_wait, delta)
+	# 也覆盖中途接管空弹车辆的情形。下一局会重新创建 AI。
+	if _rules.ammo_remaining(_tank) == 0:
+		_shot_wait = INF
 	_refresh_left -= delta
 	if _target == null or _target.get("health") == 0:
 		_reposition = Vector2.INF

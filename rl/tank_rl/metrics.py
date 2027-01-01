@@ -22,6 +22,7 @@ class _Threat:
     bounces: int
     target: Point
     radius: float
+    projectile_radius: float
     deadline: int
 
 
@@ -39,6 +40,7 @@ class EpisodeMetrics:
         self.start_tick = int(state["physics_tick"])
         self.hz = max(1, int(state["physics_hz"]))
         self.walls = as_walls(state["world"].get("walls"))
+        self.wall_width = float(state["world"].get("wall_width", 6.0))
         tanks = state["tanks"]
         self.alliance = tanks[slots[0]]["alliance"]
         opponents = [
@@ -210,7 +212,8 @@ class EpisodeMetrics:
             elif tick >= threat.deadline:
                 position = as_point(tank["position"])
                 distance, _, _ = projectile_path_prediction(
-                    threat.position, threat.velocity, threat.horizon, position, self.walls, threat.bounces
+                    threat.position, threat.velocity, threat.horizon, position, self.walls, threat.bounces,
+                    wall_width=self.wall_width, projectile_radius=threat.projectile_radius,
                 )
                 dodged = distance > threat.radius and point_distance(threat.target, position) > 0.25
                 self.counts["evasion_samples"] += 1
@@ -235,11 +238,12 @@ class EpisodeMetrics:
                 if point_distance(position, target) > math.hypot(*velocity) * horizon + radius:
                     continue
                 distance, seconds, incoming = projectile_path_prediction(
-                    position, velocity, horizon, target, self.walls, shot["bounces_left"]
+                    position, velocity, horizon, target, self.walls, shot["bounces_left"],
+                    wall_width=self.wall_width, projectile_radius=shot["radius"],
                 )
                 if incoming and distance <= radius:
                     self.threats[key] = _Threat(
-                        position, velocity, horizon, shot["bounces_left"], target, radius,
+                        position, velocity, horizon, shot["bounces_left"], target, radius, shot["radius"],
                         tick + max(1, math.ceil(seconds * self.hz)),
                     )
 

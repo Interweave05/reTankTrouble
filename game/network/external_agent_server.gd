@@ -25,6 +25,8 @@ var _listen_error := OK
 
 
 func _ready() -> void:
+	# 暂停时仍接收网络消息，避免恢复后把积压的控制当作新输入。
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_read_network_overrides()
 	_start_listener()
 
@@ -168,7 +170,6 @@ func _accept_connections() -> void:
 		socket.inbound_buffer_size = MAX_MESSAGE_BYTES * 2
 		socket.outbound_buffer_size = 4 * 1024 * 1024
 		socket.max_queued_packets = 16
-		socket.handshake_timeout = 5.0
 		var error := socket.accept_stream(stream)
 		if error != OK:
 			stream.disconnect_from_host()
@@ -341,6 +342,8 @@ func _handle_control(peer_id: int, payload: Dictionary, now: float) -> void:
 		_send_error(peer_id, "invalid_control", "throttle 和 steering 必须是有限数值。")
 		return
 	peer["seq"] = seq
+	if get_tree().paused:
+		return
 	peer["throttle"] = clampf(throttle, -1.0, 1.0)
 	peer["steering"] = clampf(steering, -1.0, 1.0)
 	var pending := bool(peer["fire_pending"]) and now - float(peer["last_control_at"]) <= CONTROL_TIMEOUT_SECONDS

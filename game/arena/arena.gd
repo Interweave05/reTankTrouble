@@ -51,6 +51,8 @@ var _ai_cost := PackedInt64Array([0, 0, 0, 0])
 var _ai_peak := 0
 var _ai_budget := NightmareAI.FrameBudget.new()
 var _pending_fire: Dictionary[int, bool] = {}
+var _collecting_actions := false
+var _muzzle_impacts: Array[Callable] = []
 var _routes: AStar2D
 var _combat_events: Array[Dictionary] = []
 var _combat_event_id := 0
@@ -157,7 +159,7 @@ func _create_bots() -> void:
 		if mode == LocalRoster.ControlMode.AI_NIGHTMARE:
 			_bots[team] = NightmareAI.new(_team_tanks[team], _maze, _routes, mode, _team_plans, _rules, _ai_budget)
 		elif LocalRoster.BOT_MODES.has(mode) or mode == LocalRoster.ControlMode.RL:
-			_bots[team] = TankAI.new(_team_tanks[team], _maze, _routes, mode)
+			_bots[team] = TankAI.new(_team_tanks[team], _maze, _routes, mode, _rules)
 
 
 func external_agent_slots() -> PackedInt32Array:
@@ -482,12 +484,10 @@ func _update_ai_stats() -> void:
 
 func _physics_process(delta: float) -> void:
 	_ai_cost.fill(0)
-	if GameSession.is_online():
-		_step_online(delta)
-	elif GameSession.local_rl_training:
+	if GameSession.local_rl_training:
 		_step_rl()
-	elif not _round_finished:
-		_step_local(delta)
+	else:
+		_step_controls(delta)
 	if _ai_stats != null and _ai_stats.visible:
 		_update_ai_stats()
 	if not GameSession.local_rl_training and not _round_finished and not _waiting_for_players and _guest == null:
@@ -512,6 +512,19 @@ func _set_round_tick(tick: int) -> void:
 		_update_round_display()
 
 
+func _step_controls(delta: float) -> void:
+	# 炮口内的命中也要等所有席位提交本帧动作，避免先遍历的车抢先击毁对手。
+	_collecting_actions = true
+	if GameSession.is_online():
+		_step_online(delta)
+	elif not _round_finished:
+		_step_local(delta)
+	_collecting_actions = false
+	for impact in _muzzle_impacts:
+		impact.call()
+	_muzzle_impacts.clear()
+
+
 func _step_rl() -> void:
 	if _round_finished or _rl_round_change_pending or _controls_blocked():
 		return
@@ -519,7 +532,7 @@ func _step_rl() -> void:
 		return
 	var delta := GameSession.rl_physics_delta()
 	_rl_simulation_tick += 1
-	_step_local(delta)
+	_step_controls(delta)
 	for tank in _active_tanks:
 		tank.simulate_tick(delta, true)
 	for projectile in get_tree().get_nodes_in_group("projectiles"):
@@ -762,6 +775,14 @@ func play_remote_fire_sound(team: int, instant_hit: Vector2) -> void:
 	_combat_audio.play_fire(_team_tanks[team].global_position, team)
 	if _guest != null and instant_hit.is_finite():
 		_guest.show_instant_hit(instant_hit)
+
+
+func apply_tank_hit(shooter: Node, target: Tank, damage: int, projectile_id: int) -> void:
+	if _collecting_actions:
+		_muzzle_impacts.append(apply_tank_hit.bind(shooter, target, damage, projectile_id))
+		return
+	record_tank_hit(shooter, target, damage, projectile_id)
+	target.take_damage(damage)
 
 
 func record_tank_hit(shooter: Node, target: Object, damage: int, projectile_id: int) -> void:

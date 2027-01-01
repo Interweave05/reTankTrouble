@@ -20,6 +20,12 @@ const RANGES := {
 }
 
 
+# 消除逐帧减法的浮点尾差，让冷却和弹丸寿命在设定帧结束。
+static func tick_timer(remaining: float, delta: float) -> float:
+	var next := remaining - delta
+	return 0.0 if next < 1.0e-9 else next
+
+
 static func normalize(input: Dictionary) -> Dictionary:
 	var rules := DEFAULTS.duplicate()
 	for key in DEFAULTS:

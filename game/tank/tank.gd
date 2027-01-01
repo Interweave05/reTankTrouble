@@ -151,7 +151,7 @@ func _physics_process(delta: float) -> void:
 func simulate_tick(delta: float, measure_wall_contact := false) -> void:
 	if health == 0:
 		return
-	_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
+	_fire_cooldown = MatchSettings.tick_timer(_fire_cooldown, delta)
 	var before := position
 	move_drive(delta, measure_wall_contact)
 	var distance := position.distance_to(before)
